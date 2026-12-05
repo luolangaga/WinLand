@@ -516,16 +516,18 @@ public sealed partial class GeneralSettingsPage : UserControl
 
     private void ResetPlacement_Click(object sender, RoutedEventArgs e)
     {
-        // 岛体自己会在设置变化时重算落点；这里删两个键就够了
+        // 岛体自己会在设置变化时重算落点；这里删三个键就够了（dragDisplay = 落点属于哪块屏）
         if (_settings is SettingsService service)
         {
             service.Remove("island.dragX");
             service.Remove("island.dragY");
+            service.Remove("island.dragDisplay");
         }
         else
         {
             _settings.Set<double?>("island.dragX", null);
             _settings.Set<double?>("island.dragY", null);
+            _settings.Set<string?>("island.dragDisplay", null);
         }
 
         RefreshPlacementState();

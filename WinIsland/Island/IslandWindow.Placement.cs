@@ -189,6 +189,9 @@ public sealed partial class IslandWindow
     /// <summary>可靠性测试用：岛此刻解析到的那块屏（生产路径不读它）。</summary>
     internal MonitorInfo ResolvedDisplayForTest => ResolveDisplay();
 
+    /// <summary>可靠性测试用：当前生效的缩放比。</summary>
+    internal double ScaleForTest => Scale;
+
     private static Windows.Graphics.RectInt32 ToRectInt32(Win32.RECT r)
         => new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
 
@@ -250,9 +253,9 @@ public sealed partial class IslandWindow
 
         if (!changed) return;
 
-        if (_expanded)
+        if (_expanded || IsDragging)
         {
-            // 展开中不移动窗口（会打断动画、也会让岛在光标下乱跳）：收起后再落位
+            // 展开中/拖拽中不移动窗口（会打断动画、也会让岛在光标下乱跳）：收起/松手后再落位
             _freeBandsDirty = true;
             return;
         }
@@ -281,6 +284,21 @@ public sealed partial class IslandWindow
         => live.CompactSize.Width <= CompactWidthMax
             ? live.CompactSize
             : new Size(CompactWidthMax, live.CompactSize.Height);
+
+    /// <summary>
+    /// 岛体「静止（收起）」时的尺寸：拖拽跟手、手动落点回填都按它算。
+    /// 绝不能用 <c>ActualWidth/ActualHeight</c> 或展开态尺寸 —— 展开是自锚定边向上/向下长出来的，
+    /// 按展开尺寸反推窗口原点，松手时岛就会按「展开的顶边」落盘，收起后整体错一段。
+    /// </summary>
+    private Size RestingIslandSize
+    {
+        get
+        {
+            if (_tempContent != null) return _tempSize;      // 临时消息占着主岛
+            if (CompactLive is { } live) return CompactSizeOf(live);
+            return IdleSize;
+        }
+    }
 
     /// <summary>
     /// 定位用的岛体宽度（逻辑像素）：取「当前实际宽度」与「当前内容会占的宽度」中的较大者。
@@ -377,11 +395,26 @@ public sealed partial class IslandWindow
             ? strip.Bottom - h + (int)Math.Round((Pad - offset) * s)   // 岛体底边距条带底边 offset
             : strip.Top + (int)Math.Round((offset - Pad) * s);         // 岛体顶边距工作区顶部 offset
 
-        // 拖拽落点（island.dragX / island.dragY）优先于对齐方式：用户手动摆过就以手动为准，
-        // 换成自动对齐（或改了位置/对齐设置）时这两项会被清掉，见 ClearDragPlacement。
+        // 先把窗口尺寸记成「即将应用」的值，再算落点：IslandTopInWindow / IslandLeftInWindow
+        // 都读 _windowPhysW/H，用上一帧的旧尺寸反推窗口原点，画布边长一变落点就偏
+        // （拖拽落点尤其明显：拖一下岛就往下/往旁边错一段）。
+        bool sizeChanged = w != _windowPhysW || h != _windowPhysH;
+        _windowPhysW = w;
+        _windowPhysH = h;
+        _appliedScale = s;
+
+        // 拖拽落点（island.dragX / island.dragY / island.dragDisplay）优先于对齐方式：用户手动摆过
+        // 就以手动为准；改位置/对齐/偏移/显示器时会清掉，见 ClearDragPlacement。
+        // 注意：不能直接把 y 当 out 参数传进去 —— TryDragPlacement 一进去就把 out 置 0，
+        // 没有手动落点时会把上面算好的自动 y 一起抹掉（偏移设置因此完全无效）。
         int x = 0;
-        bool dragPlaced = TryDragPlacement(w, h, display, strip, s, out x, out y);
-        if (!dragPlaced)
+        bool dragPlaced = TryDragPlacement(w, h, display, strip, s, out int dragX, out int dragY);
+        if (dragPlaced)
+        {
+            x = dragX;
+            y = dragY;
+        }
+        else
         {
             // 水平落点：先算「岛体左边缘」的目标位置（空闲段/对齐落点 + 水平偏移，夹在条带内），
             // 再按当前对齐方式回推窗口 x —— 靠左/靠右时窗口随岛体边缘走，展开只朝一侧生长。
@@ -406,11 +439,6 @@ public sealed partial class IslandWindow
                 x = (int)Math.Round(islandLeft - IslandLeftInWindow(s, islandWidth));
             }
         }
-
-        bool sizeChanged = w != _windowPhysW || h != _windowPhysH;
-        _windowPhysW = w;
-        _windowPhysH = h;
-        _appliedScale = s;
 
         if ((_slideOriginIslandTop is not null || _slideOriginIslandLeft is not null) && !sizeChanged && !dragPlaced)
         {
@@ -573,9 +601,9 @@ public sealed partial class IslandWindow
         _freeBandsDirty = false;
         _freeBandsAt = 0;
 
-        // 展开中：收起时 WatchdogTick 会因为 _freeBandsDirty 之外的路径不会自动补位，
-        // 所以这里再挂一次待办，等收起后落位（复用空闲段那套「稍后应用」的机制）。
-        if (_expanded)
+        // 展开中/拖拽中：收起/松手时 WatchdogTick 会因为 _freeBandsDirty 之外的路径不会自动补位，
+        // 所以这里再挂一次待办，等结束后落位（复用空闲段那套「稍后应用」的机制）。
+        if (_expanded || IsDragging)
         {
             _freeBandsDirty = true;
             return;
@@ -609,6 +637,23 @@ public sealed partial class IslandWindow
         {
             _lastQuiet = quiet;
             UpdateVisibility();
+        }
+
+        // 拖拽期间只保留置顶自愈：任务栏跟随 / 空闲段 / 漂移自愈都会 MoveAndResize 窗口，
+        // 和光标抢位置就是「拖一会岛开始上下抽搐」的根源。松手后由 EndDrag 统一落位。
+        if (IsDragging)
+        {
+            // 兜底收尾：松手消息有可能丢（按下后指针已经不在岛体形状里时收不到 Released），
+            // 那会永远卡在拖拽态（悬停失效）。按键已经抬起来就当成在当前位置松手。
+            if (!Win32.IsKeyDown(Win32.VK_LBUTTON) && !Win32.IsKeyDown(Win32.VK_MBUTTON))
+            {
+                Win32.GetCursorPos(out var cursor);
+                EndDrag(cursor);
+                return;
+            }
+
+            _freeBandsDirty = true;
+            return;
         }
 
         // 锚定屏漂移自愈（两种位置模式都要）：热插拔事件在某些环境不广播（远程桌面、驱动更新、
@@ -1047,6 +1092,12 @@ public sealed partial class IslandWindow
         // 那会重建队列/重挂内容，把刚点出来的翻页动画打断
         if (key is QueueTailKey or CompactPinKey) return;
 
+        // 手动落点是本窗口自己写的（island.dragX / dragY / dragDisplay）：那时窗口刚按光标摆好，
+        // 再走一遍 RefreshFromSettings → ApplyCanvasBounds 会按半套坐标重排，岛在松手时跳两下。
+        // 用户从设置页删这三个键（恢复自动对齐）时标志是 false，照常刷新。
+        if (_writingDragPlacement
+            && key is DragXKey or DragYKey or DragDisplayKey) return;
+
         // 宿主级优先级（plugin.<id>.priority / plugin.<id>.expandedPriority）：立即重排活动并重建当前状态
         if (key.StartsWith("plugin.", StringComparison.Ordinal)
             && (key.EndsWith(".priority", StringComparison.Ordinal) || key.EndsWith(".expandedPriority", StringComparison.Ordinal)))
@@ -1070,8 +1121,10 @@ public sealed partial class IslandWindow
             return;
         }
 
-        // 改位置/对齐/显示器 = 用户要回到自动落位：手动拖拽的落点到此作废，否则他改了设置却看不到效果
-        if (key is PositionKey or HorizontalKey or DisplayKey)
+        // 改位置/对齐/偏移/显示器 = 用户要回到自动落位：手动拖拽的落点到此作废，
+        // 否则他改了设置却看不到效果（「底部偏移设置无效」就是这么来的：手动落点一直压着它）。
+        if (key is PositionKey or HorizontalKey or DisplayKey
+            or TopOffsetKey or BottomOffsetKey or HorizontalOffsetKey)
         {
             ClearDragPlacement();
         }

@@ -791,6 +791,7 @@ public sealed partial class IslandWindow
     /// <summary>指针进了岛：延迟为 0 就立刻展开，否则等"在岛上停够时间"再展开（从岛边扫过不算）。</summary>
     private void BeginHoverExpand()
     {
+        if (IsDragging) return;      // 拖拽中绝不展开：展开会改岛体在画布里的锚定边，和光标抢位置
         if (!HoverExpandEnabled) return;
 
         double delay = HoverDelayMs;

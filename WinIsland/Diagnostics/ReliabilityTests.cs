@@ -201,6 +201,49 @@ internal static class ReliabilityTests
                 }
             });
 
+            await Check("Dragged placement round-trips and offset changes take over", async () => {
+                // issue #15：手动拖拽的落点存的是「绝对屏幕坐标」，回填必须逐像素落回原处；
+                // 而改了偏移设置就等于用户要回到自动落位 —— 旧的手动落点必须作废，
+                // 否则偏移滑块永远看不到效果（「底部偏移设置无效」）。
+                foreach (bool bottom in new[] { false, true })
+                {
+                    settings.Set("island.position", bottom ? "bottom" : "top");
+                    settings.Set(bottom ? "island.bottomOffset" : "island.topOffset", 6.0);
+                    island.ShowIsland();
+                    await Task.Delay(350);
+
+                    var before = island.MainIslandScreenRect();
+                    // 偏移是 DIP，落点是物理像素：按当前缩放换算
+                    int shift = (int)Math.Round(20 * island.ScaleForTest);
+                    // 落点故意离「改偏移后自动落位处」远一点，保证下面的断言真的在验证回位
+                    int targetLeft = before.Left - 40;
+                    int targetTop = bottom ? before.Top - shift - 60 : before.Top + shift + 60;
+                    island.SetDragPlacementForTest(targetLeft, targetTop, island.ResolvedDisplayForTest.Key);
+                    await Task.Delay(250);
+
+                    var placed = island.MainIslandScreenRect();
+                    Require(Math.Abs(placed.Left - targetLeft) <= 2 && Math.Abs(placed.Top - targetTop) <= 2,
+                        $"drag placement did not round-trip ({bottom}): asked {targetLeft},{targetTop} got {placed.Left},{placed.Top}");
+                    Require(island.HasManualPlacement, "drag placement was not persisted");
+
+                    // 偏移 6 → 26：手动落点作废，岛按新偏移贴回条带（顶边下移 / 底边上移 20 DIP）
+                    settings.Set(bottom ? "island.bottomOffset" : "island.topOffset", 26.0);
+                    await Task.Delay(400);
+                    Require(!island.HasManualPlacement, "changing the offset did not clear the manual placement");
+                    var after = island.MainIslandScreenRect();
+                    int moved = bottom ? before.Bottom - shift - after.Bottom : after.Top - (before.Top + shift);
+                    Require(Math.Abs(moved) <= 2,
+                        $"island is {moved}px away from the offset-26 auto position "
+                        + $"(position {(bottom ? "bottom" : "top")}, scale={island.ScaleForTest:0.###}, "
+                        + $"before={before.Left},{before.Top}-{before.Right},{before.Bottom} "
+                        + $"placed={placed.Left},{placed.Top} after={after.Left},{after.Top}-{after.Right},{after.Bottom})");
+                }
+
+                settings.Set("island.position", "top");
+                settings.Set("island.topOffset", 6.0);
+                await Task.Delay(250);
+            });
+
             await Check("Plugin list paints cards, refreshes, recycles containers and restores navigation", async () => {
                 for (int i = 0; i < 80; i++) {
                     host.RegisterBuiltIn(new PluginManifest { Id = "list-" + i, Name = "Plugin " + i, Version = "1.0.0" }, () => new Probe());

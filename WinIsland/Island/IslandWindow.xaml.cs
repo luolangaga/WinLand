@@ -637,6 +637,13 @@ public sealed partial class IslandWindow : Window
 
     public void RefreshFromSettings()
     {
+        // 拖拽期间不重排窗口：那会和光标抢位置（岛在手指下抽）。松手后统一补一次。
+        if (IsDragging)
+        {
+            DeferRefreshWhileDragging();
+            return;
+        }
+
         ApplyStyle();
         ApplyAppearance();
         ApplyPositionMode();
@@ -1012,6 +1019,9 @@ public sealed partial class IslandWindow : Window
         // 投放会话期间指针被源进程捕获，拖拽开始时还会连带产生一次 Exited/Entered，
         // 这些都不是"用户在悬停岛体"：一律不参与悬停裁决
         if (_dropping) return;
+        // 拖拽会话里岛体跟着光标跑，窗口挪动会不停产生 Entered/Exited：任何时候都不据此展开/收起，
+        // 否则拖动中岛体一遍遍展开又收回，看起来就是上下抽搐（issue #15）。
+        if (IsDragging) return;
 
         // 触控没有悬停语义（按下即进入、抬起即退出），不参与悬停状态：
         // 触控的展开由 IslandRoot_Tapped 里的 TouchExpand 负责。
@@ -1035,6 +1045,7 @@ public sealed partial class IslandWindow : Window
     private void IslandRoot_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         if (_dropping) return;
+        if (IsDragging) return;      // 拖拽中不裁决收起，理由见 PointerEntered
 
         // 手指抬起就是 PointerExited —— 这不是「离开」，触控展开要留着，点岛外才收
         if (IsTouchPointer(e)) return;
@@ -1052,6 +1063,7 @@ public sealed partial class IslandWindow : Window
     private void IslandStack_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         if (_dropping) return;
+        if (IsDragging) return;
         if (IsTouchPointer(e)) return;
         _hover = true;
         _hoverGuard.Start();
@@ -1060,6 +1072,7 @@ public sealed partial class IslandWindow : Window
     private void IslandStack_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         if (_dropping) return;
+        if (IsDragging) return;
         if (IsTouchPointer(e)) return;
         if (_touchExpand) return;
         if (IsCursorOverIsland()) return;
@@ -1072,6 +1085,7 @@ public sealed partial class IslandWindow : Window
     private void IslandRoot_Tapped(object sender, TappedRoutedEventArgs e)
     {
         if (_dropping) return;
+        if (IsDragging) return;      // 拖拽松手不会走到这里，保险起见：拖动期间不当点击
         // 刚关掉消息的余波：双击的第一下已经把它关了，第二下不该顺带点到插件内容
         if (Environment.TickCount64 < _tapSuppressUntil) return;
 
@@ -1390,6 +1404,7 @@ public sealed partial class IslandWindow : Window
     {
         if (!_hover) return;
         if (_dropping) return;         // 投放会话期间岛体是投放面板，悬停看门狗不参与收起裁决
+        if (IsDragging) return;        // 拖拽期间悬停语义完全失效（见 IslandRoot_PointerEntered）
         if (_touchExpand) return;      // 触控展开常驻：鼠标位置不参与收起裁决
         if (_input.IsActive) return;   // 输入会话常驻：输入期间鼠标移开也不收起
         if (!IsCursorOverIsland())

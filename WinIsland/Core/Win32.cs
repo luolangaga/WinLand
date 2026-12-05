@@ -203,6 +203,22 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetCursorPos(out POINT lpPoint);
 
+    /// <summary>VK_MENU（Alt）。</summary>
+    public const int VK_MENU = 0x12;
+    /// <summary>VK_LBUTTON（鼠标左键）。</summary>
+    public const int VK_LBUTTON = 0x01;
+    /// <summary>VK_MBUTTON（鼠标中键）。</summary>
+    public const int VK_MBUTTON = 0x04;
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vKey);
+
+    /// <summary>
+    /// 物理按键当前是否按下。岛窗口是 WS_EX_NOACTIVATE，指针事件的 KeyModifiers 偶尔拿不到
+    /// Alt（系统菜单循环会先吃掉它），拖拽入口用它补一次真实按键状态。
+    /// </summary>
+    public static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
     /// <summary>MONITOR_DEFAULTTONEAREST</summary>
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
