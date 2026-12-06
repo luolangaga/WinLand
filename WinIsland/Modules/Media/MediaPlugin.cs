@@ -218,9 +218,31 @@ public sealed class MediaPlugin : IslandPluginBase
     {
         if (!_enabled || _shuttingDown) return;
 
+        // 播放/暂停每秒对齐一次。`PlaybackInfoChanged` 不是每个播放器都发：
+        // 不发的时候只剩 15 秒一次的会话重绑，图标就会慢半拍甚至一直不动。
+        // 这里只读 PlaybackStatus（不读媒体属性），差异才动视图模型。
+        SyncPlaybackStatus();
+
         var interval = _session == null ? IdleSyncInterval : LiveSyncInterval;
         if (DateTime.UtcNow - _lastSyncUtc < interval) return;
         _ = RebindAsync();
+    }
+
+    private void SyncPlaybackStatus()
+    {
+        var session = _session;
+        if (session == null) return;
+        try
+        {
+            var status = session.GetPlaybackInfo().PlaybackStatus;
+            if (status is not (GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+                or GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)) return;
+            ApplyPlaybackStatus(status);
+        }
+        catch
+        {
+            // 播放器忙 / 会话正在切换：这一拍跳过，下一拍再来。
+        }
     }
 
     public Task RefreshNowAsync() => RebindAsync();
@@ -461,6 +483,18 @@ public sealed class MediaPlugin : IslandPluginBase
         }
     }
 
+    /// <summary>
+    /// 只把「正在播放 / 已暂停」落到视图模型：不读媒体属性、不碰封面。
+    /// 播放/暂停图标、律动条、光晕全部只依赖这一位，所以它要在任何可能失败的操作之前生效。
+    /// </summary>
+    private void ApplyPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus status)
+    {
+        var playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        if (_vm.IsPlaying == playing) return;
+        _vm.IsPlaying = playing;
+        UpdateLevelMonitor();
+    }
+
     private void RefreshPlaybackOnly()
     {
         var session = _session;
@@ -481,8 +515,7 @@ public sealed class MediaPlugin : IslandPluginBase
                 return;
             }
 
-            _vm.IsPlaying = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            UpdateLevelMonitor();
+            ApplyPlaybackStatus(status);
             StatusText = $"{(_vm.IsPlaying ? "正在播放" : "已暂停")}：{_vm.Title} - {_vm.Artist}（来自 {session.SourceAppUserModelId}）";
             RefreshTimeline();
         }
@@ -519,11 +552,16 @@ public sealed class MediaPlugin : IslandPluginBase
                 return;
             }
 
+            // 播放/暂停**先落地**，再去读元数据。
+            // 有些播放器对 TryGetMediaPropertiesAsync 返回 E_INVALIDARG（日志里那条反复出现的
+            // "读取媒体属性失败：参数错误"）：读失败只是这一拍的标题/封面没拿到，
+            // 不能把"正在播放还是已暂停"一起丢掉 —— 那会让图标和律动永远停在上一拍。
+            ApplyPlaybackStatus(status);
+
             var props = await session.TryGetMediaPropertiesAsync();
             // 只按「会话是否还是同一个」判定过期：_refreshVersion 在每次刷新开头都会自增，
             // 用它会把读取期间的正常刷新误判成"过期"，导致标题/封面偶发不更新。
             if (!ReferenceEquals(session, _session)) return;
-
             _vm.Title = string.IsNullOrWhiteSpace(props.Title) ? "未知曲目" : props.Title;
             _vm.Artist = string.IsNullOrWhiteSpace(props.Artist) ? session.SourceAppUserModelId : props.Artist;
             _vm.AlbumTitle = props.AlbumTitle ?? "";

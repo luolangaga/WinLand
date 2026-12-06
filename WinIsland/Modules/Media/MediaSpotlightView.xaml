@@ -6,46 +6,44 @@
  xmlns:island="using:WinIsland.Island">
     <UserControl.Resources>
         <ResourceDictionary>
-            <!-- 聚光卡在浅色主题下是浅底，插件自己的中性色必须成对给出（文字用系统画刷，见下方 ThemeResource） -->
+            <!-- 聚光卡在浅色主题下是浅底，插件自己的中性色必须成对给出（文字用系统画刷，见下方 ThemeResource）。
+                 这里只留封面占位与播放键底色用的一档；按钮悬停/按压、轨道、描边都走 App.xaml 的共享卡片调色板。 -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="SpotlightNeutralFillBrush" Color="#26000000" />
-                    <SolidColorBrush x:Key="SpotlightSubtleFillBrush" Color="#14000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="SpotlightNeutralFillBrush" Color="#26FFFFFF" />
-                    <SolidColorBrush x:Key="SpotlightSubtleFillBrush" Color="#14FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="SpotlightNeutralFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="SpotlightSubtleFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
-            <Style x:Key="SpotlightTransportButton" TargetType="Button">
-                <Setter Property="Background" Value="{ThemeResource SpotlightSubtleFillBrush}" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="CornerRadius" Value="8" />
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
 
  <Grid>
   <island:AmbientBackdrop x:Name="BackgroundScene" />
+  <!-- 内边距 36/30/36/26：左 36 是大卡片的呼吸边，底部 26 略收 —— 底部是进度条，
+       视觉重心在封面上，底边留太多会把卡片撑得头重脚轻。 -->
   <Grid Padding="36,30,36,26" RowSpacing="0">
    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <Grid ColumnSpacing="44">
     <Grid.ColumnDefinitions><ColumnDefinition Width="0.72*"/><ColumnDefinition Width="1.28*"/></Grid.ColumnDefinitions>
     <StackPanel VerticalAlignment="Center" Spacing="0">
-     <Border x:Name="Cover" Width="208" Height="208" HorizontalAlignment="Left" Background="Transparent" Margin="0,0,0,24">
-      <media:AlbumArtView x:Name="CoverArt" PlaceholderSize="52" ArtworkRadius="16" PlaceholderFill="{ThemeResource SpotlightNeutralFillBrush}" Source="{x:Bind ViewModel.Thumbnail, Mode=OneWay}" />
-     </Border>
-     <TextBlock FontFamily="Segoe UI Variable Display" FontSize="24" FontWeight="SemiBold" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Text="{x:Bind ViewModel.Title, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-     <TextBlock Margin="0,8,0,0" FontSize="14" Text="{x:Bind ViewModel.Artist, Mode=OneWay}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-     <TextBlock Margin="0,4,0,0" FontSize="12" Text="{x:Bind ViewModel.AlbumTitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-     <TextBlock Margin="0,16,0,0" FontSize="11" Text="{x:Bind ViewModel.SourceAppName, Mode=OneWay}" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+     <!-- 封面 208 + 发丝描边 + 背后一层投影宿主（见 CardInteraction.AddShadow）。 -->
+     <Grid x:Name="CoverGroup" Width="208" Height="208" HorizontalAlignment="Left" Margin="0,0,0,24">
+      <Border x:Name="CoverShadowHost" Background="Transparent" CornerRadius="16" />
+      <Border x:Name="Cover" Width="208" Height="208" HorizontalAlignment="Left" Background="Transparent" BorderBrush="{ThemeResource CardHairlineBrush}" BorderThickness="1" CornerRadius="16">
+       <media:AlbumArtView x:Name="CoverArt" PlaceholderSize="52" ArtworkRadius="15" PlaceholderFill="{ThemeResource SpotlightNeutralFillBrush}" Source="{x:Bind ViewModel.Thumbnail, Mode=OneWay}" />
+      </Border>
+     </Grid>
+     <TextBlock x:Name="TitleText" FontFamily="Segoe UI Variable Display" FontSize="24" FontWeight="SemiBold" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Text="{x:Bind ViewModel.Title, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+     <TextBlock x:Name="ArtistText" Margin="0,8,0,0" FontSize="14" Text="{x:Bind ViewModel.Artist, Mode=OneWay}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     <TextBlock x:Name="AlbumText" Margin="0,4,0,0" FontSize="12" Text="{x:Bind ViewModel.AlbumTitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+     <!-- 来源应用：与上面三行拉开一档（16），它是"从哪来"的补充信息，不属于曲目本身。 -->
+     <TextBlock x:Name="SourceAppText" Margin="0,16,0,0" FontSize="11" Text="{x:Bind ViewModel.SourceAppName, Mode=OneWay}" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
     </StackPanel>
     <Grid Grid.Column="1" RowSpacing="12">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -70,57 +68,73 @@
      </Grid>
     </Grid>
    </Grid>
+            <!-- 播控行：三个主控 44/56/44，播放键最大；会话切换缩在右侧 32，
+                 两组之间靠水平对齐分开（居中 vs 右对齐），不靠间距硬拉。 -->
             <Grid Grid.Row="1" Margin="0,20,0,0">
                 <StackPanel
+                    x:Name="TransportRow"
                     HorizontalAlignment="Center"
                     Orientation="Horizontal"
-                    Spacing="18">
+                    Spacing="12"
+                    VerticalAlignment="Center">
                     <Button
+                        x:Name="PrevButton"
                         AutomationProperties.Name="上一首" AutomationProperties.AutomationId="SpotlightPrevious_Click" Click="Previous_Click"
-                        Style="{StaticResource SpotlightTransportButton}"
-                        Width="40"
-                        Height="40">
-                        <FontIcon FontSize="15" Glyph="&#xE892;" />
+                        Style="{StaticResource CardIconButtonStyle}"
+                        CornerRadius="22"
+                        Width="44"
+                        Height="44">
+                        <FontIcon FontSize="16" Glyph="&#xE892;" />
                     </Button>
                     <Button
+                        x:Name="PlayPauseButton"
                         AutomationProperties.Name="播放或暂停" AutomationProperties.AutomationId="SpotlightPlayPause_Click" Click="PlayPause_Click"
-                        Style="{StaticResource SpotlightTransportButton}"
-                        Width="52"
-                        Height="52">
-                        <FontIcon FontSize="22" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
+                        Style="{StaticResource CardIconButtonStyle}"
+                        Background="{ThemeResource SpotlightNeutralFillBrush}"
+                        CornerRadius="28"
+                        Width="56"
+                        Height="56">
+                        <FontIcon x:Name="PlayPauseIcon" FontSize="22" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
                     </Button>
                     <Button
+                        x:Name="NextButton"
                         AutomationProperties.Name="下一首" AutomationProperties.AutomationId="SpotlightNext_Click" Click="Next_Click"
-                        Style="{StaticResource SpotlightTransportButton}"
-                        Width="40"
-                        Height="40">
-                        <FontIcon FontSize="15" Glyph="&#xE893;" />
+                        Style="{StaticResource CardIconButtonStyle}"
+                        CornerRadius="22"
+                        Width="44"
+                        Height="44">
+                        <FontIcon FontSize="16" Glyph="&#xE893;" />
                     </Button>
                 </StackPanel>
 
                 <StackPanel
                     HorizontalAlignment="Right"
                     Orientation="Horizontal"
-                    Spacing="6"
+                    Spacing="4"
                     VerticalAlignment="Center"
                     Visibility="{x:Bind ViewModel.SwitcherVisibility, Mode=OneWay}">
                     <Button
+                        x:Name="PrevSessionButton"
                         AutomationProperties.Name="上一个媒体应用" AutomationProperties.AutomationId="SpotlightPrevSession_Click" Click="PrevSession_Click"
-                        Style="{StaticResource SpotlightTransportButton}"
-                        Width="28"
-                        Height="28">
+                        Style="{StaticResource CardIconButtonStyle}"
+                        CornerRadius="16"
+                        Width="32"
+                        Height="32">
                         <FontIcon FontSize="12" Glyph="&#xE76B;" />
                     </Button>
                     <Button
+                        x:Name="NextSessionButton"
                         AutomationProperties.Name="下一个媒体应用" AutomationProperties.AutomationId="SpotlightNextSession_Click" Click="NextSession_Click"
-                        Style="{StaticResource SpotlightTransportButton}"
-                        Width="28"
-                        Height="28">
+                        Style="{StaticResource CardIconButtonStyle}"
+                        CornerRadius="16"
+                        Width="32"
+                        Height="32">
                         <FontIcon FontSize="12" Glyph="&#xE76C;" />
                     </Button>
                 </StackPanel>
             </Grid>
 
+            <!-- 进度行：与岛体同一套比例（轨道 5 / 拇指 13），只是整体放大一档。 -->
             <Grid
                 Grid.Row="2"
                 Margin="0,16,0,0"
@@ -144,13 +158,15 @@
                     Height="20"
                     Background="Transparent"
                     PointerCaptureLost="ProgressArea_PointerCaptureLost"
+                    PointerEntered="ProgressArea_PointerEntered"
+                    PointerExited="ProgressArea_PointerExited"
                     PointerMoved="ProgressArea_PointerMoved"
                     PointerPressed="ProgressArea_PointerPressed"
                     PointerReleased="ProgressArea_PointerReleased">
                     <Border
                         Height="5"
                         VerticalAlignment="Center"
-                        Background="{ThemeResource SpotlightNeutralFillBrush}"
+                        Background="{ThemeResource CardTrackFillBrush}"
                         CornerRadius="2.5" />
                     <Border
                         x:Name="ProgressFill"
@@ -170,6 +186,7 @@
                         Visibility="Collapsed" />
                 </Grid>
                 <TextBlock
+                    x:Name="DurationText"
                     Grid.Column="2"
                     VerticalAlignment="Center"
                     FontSize="11"

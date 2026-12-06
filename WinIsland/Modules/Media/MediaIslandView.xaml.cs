@@ -36,8 +36,14 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
         _progressMotion = new ProgressMotion(ProgressFill, ProgressKnob);
         BuildBarsAnimation();
 
+        // 悬停 / 按压反馈统一挂一次：五个按钮同一套幅度与时长，不再各自写 VisualState。
+        foreach (var button in new[] { PrevSessionBtn, NextSessionBtn, PlayPauseBtn })
+            CardInteraction.Attach(button);
+        foreach (var button in FindTransportButtons())
+            CardInteraction.Attach(button);
+
         _morph = new MorphProgress(ApplyMorph);
-        Loaded += (_, _) => { SyncBars(); SyncGlow(); SyncProgressTimerActive(); };
+        Loaded += (_, _) => { SyncBars(); SyncGlow(); SyncProgressTimerActive(); SyncKnobPose(); };
         Unloaded += (_, _) => { StopBars(); _audioTimer?.Stop(); _progressTimer?.Stop(); _morph.Complete(); };
         ViewModel.PropertyChanged += (_, e) =>
         {
@@ -50,6 +56,9 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
             }
             if (e.PropertyName is nameof(MediaViewModel.Progress) or nameof(MediaViewModel.HasProgress))
                 UpdateProgressVisual();
+            // 播放/暂停图标换了：点一下让变化被看见（幅度只有 4%，一秒触发几次也不吵）。
+            if (e.PropertyName is nameof(MediaViewModel.PlayPauseGlyph))
+                CardInteraction.Pulse(PlayPauseIcon);
         };
 
         ProgressArea.SizeChanged += (_, _) => UpdateProgressVisual();
@@ -62,6 +71,10 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
         _progressTimer.Interval = TimeSpan.FromMilliseconds(250);
         _progressTimer.Tick += (_, _) => SyncProgressTimer();
     }
+
+    /// <summary>主控三键没有 x:Name（它们只靠 AutomationId 被测试脚本找到），这里按树取一次。</summary>
+    private IEnumerable<Button> FindTransportButtons()
+        => Controls.Children.OfType<Button>();
 
     private void SyncProgressTimer()
     {
@@ -83,21 +96,24 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
         SyncBars();
         SyncGlow();
         SyncProgressTimerActive();
+        SyncKnobPose();
     }
 
     private void ApplyMorph(double p)
     {
         // A single continuous progress replaces independent clocks and midpoint Padding jumps.
-        RootGrid.Padding = new Thickness(8 + 8 * p, 10 * p, 14 + 2 * p, 8 * p);
+        RootGrid.Padding = new Thickness(10 + 8 * p, 10 * p, 14 + 4 * p, 10 * p);
         MainGrid.ColumnSpacing = 10 + 4 * p;
         Cover.Width = Cover.Height = 26 + 38 * p;
-        CoverArt.ArtworkRadius = 7 + 7 * p;
+        // 外框圆角 7→14，内层封面始终比外框小 1px（发丝描边的宽度），两者才贴得住。
+        Cover.CornerRadius = new CornerRadius(7 + 7 * p);
+        CoverArt.ArtworkRadius = 6 + 7 * p;
         CoverArt.PlaceholderSize = 12 + 14 * p;
         Title.FontSize = 12 + 4 * p;
         Artist.Height = 18 * p;
         SourceAppRow.Height = 14 * p;
-        ControlsRow.Height = 40 * p;
-        ProgressRow.Height = 14 * p;
+        ControlsRow.Height = 44 * p;
+        ProgressRow.Height = 16 * p;
         Artist.Opacity = SourceAppRow.Opacity = ControlsRow.Opacity = ProgressRow.Opacity = p;
         Bars.Opacity = 1 - p;
         GlowLayer.Opacity = ViewModel.GlowEnabled ? p : 0;
@@ -193,6 +209,20 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
 
     private readonly ProgressMotion _progressMotion;
     private bool _dragging;
+    private bool _hovering;
+
+    /// <summary>
+    /// 拇指只在"指针压在这条进度上"时才放大：平时它是一颗安静的小点，
+    /// 悬停/拖动时才长成明确的抓手。姿态由组合级 Scale 表达，不改布局。
+    /// </summary>
+    private void SyncKnobPose()
+    {
+        var visual = Motion.Visual(ProgressKnob);
+        if (ProgressKnob.ActualWidth > 0)
+            visual.CenterPoint = new Vector3((float)(ProgressKnob.ActualWidth / 2), (float)(ProgressKnob.ActualHeight / 2), 0);
+        float scale = _dragging ? 1.32f : _hovering ? 1.18f : 1f;
+        Motion.Vector(visual, "Scale", new Vector3(scale, scale, 1), CardDesign.Micro);
+    }
 
     private void UpdateProgressVisual()
     {
@@ -219,6 +249,7 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
         _dragging = true;
         ProgressArea.CapturePointer(e.Pointer);
         UpdateDrag(e.GetCurrentPoint(ProgressArea).Position.X);
+        SyncKnobPose();
         e.Handled = true;
     }
 
@@ -241,6 +272,7 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
         var target = TimeSpan.FromTicks((long)(ViewModel.Duration.Ticks * ratio));
         ViewModel.SeekTo?.Invoke(target);
         PositionText.Text = MediaViewModel.FormatTime(target);
+        SyncKnobPose();
         e.Handled = true;
     }
 
@@ -248,6 +280,19 @@ public sealed partial class MediaIslandView : UserControl, IMorphView
     {
         _dragging = false;
         PositionText.Text = ViewModel.PositionText;
+        SyncKnobPose();
+    }
+
+    private void ProgressArea_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _hovering = true;
+        SyncKnobPose();
+    }
+
+    private void ProgressArea_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _hovering = false;
+        SyncKnobPose();
     }
 
     private double UpdateDrag(double x)

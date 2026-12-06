@@ -144,6 +144,16 @@ WinIsland/                    — Main application
 - Idle size: 128×34, default compact: 230×40, default expanded: 420×150
 - Message card (`MessageView`): width 152..340 (hugs its content), height 40..72; chip 28, title 13 SemiBold, body 11.5 at 60% white
 
+## Composition Animation Types
+
+`Scale` / `Translation` / `Offset`(visual) 是 **Vector3**，几何体的 `Offset` / `Size` / `Radius` 是 **Vector2**。用
+`CreateScalarKeyFrameAnimation` 去驱动 `Scale` 会当场抛
+`The expression output does not match animating property type. Context: Scalar (output) vs Vector3 (target)`。
+
+比这条报错更贵的是它的传播路径：它从 `PropertyChanged` 的调用链里冒出去，**同一轮里排在后面的订阅者全被跳过**
+（包括 `x:Bind` 对派生属性的更新），界面表现是"图标/数值永远停在初始值"，而日志里只有一行组合层报错。
+所以：动画类型必须和属性类型对上；纯装饰的反馈动画（`CardDesign.Pulse`）自己 `try/catch`，绝不允许穿出事件回调。
+
 ## Media Artwork Sync
 
 `MediaPlugin.LoadThumbnailAsync` has three rules; each one is the fix for a real "cover disappears / doesn't follow the track" report:
@@ -153,6 +163,8 @@ WinIsland/                    — Main application
 3. **Freshness is decided by "same session + same track", never by a monotonic refresh counter.** A counter increments at the top of every `RefreshAsync`; reading a cover takes tens to hundreds of ms, so any unrelated refresh in that window used to discard the image that had just been decoded.
 
 Two more traps: `RebindAsync`'s periodic `RequestAsync` returns **new session wrappers** for the same player, so `ReferenceEquals` fails every 15s — compare `SourceAppUserModelId` before treating it as a session change (`DetachSession(clearArtwork:)`). And a failed `TryGetMediaPropertiesAsync` must not `CloseSpotlight()` + `SetLive(false)`: the song is still playing, so log and keep the current content.
+
+A third: **播放态必须早于读元数据落地。** `_vm.IsPlaying` 曾经写在 `await TryGetMediaPropertiesAsync()` 之后，而有些播放器对这一读反复返回 `E_INVALIDARG`（日志里的"读取媒体属性失败：参数错误"）—— 读失败就把播放状态一起丢掉，图标与律动停在上一拍。现在 `ApplyPlaybackStatus` 在 await 之前先落地；`WatchdogTick` 每拍再读一次 `PlaybackStatus` 兜底（`PlaybackInfoChanged` 不是每个播放器都发，只剩 15 秒的会话重绑会慢半拍）。`MediaViewModel.IsPlaying` 先 `Raise(PlayPauseGlyph)` 再 `Raise(IsPlaying)`：本体那一轮要启动律动/光晕的组合动画，任何一次失败都不能把图标的更新挡在后面。
 
 ## Win32 Transparency Stack
 

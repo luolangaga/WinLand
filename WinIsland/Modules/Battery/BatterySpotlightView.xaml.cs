@@ -43,6 +43,9 @@ public sealed partial class BatterySpotlightView : UserControl
             SyncBackground();
             StartTick();
             OnTick();
+            // 入场：左栏（环 + 预计 + 胶囊）与右栏（详情面板）错开一档，总时长压在 500ms 内。
+            CardInteraction.Enter(RingColumn, 0, 14);
+            CardInteraction.Enter(InfoCard, 1);
         };
         Unloaded += (_, _) => StopTick();
     }
@@ -111,93 +114,107 @@ public sealed partial class BatterySpotlightView : UserControl
         // 环下面那行大字：还有多久充满 / 还能用多久
         if (percent >= 100 && !info.Discharging)
         {
-            EstimateText.Text = "已充满";
+            SetValue(EstimateText, "已充满");
         }
         else if (info.UntilFullTime is { } estimateFull)
         {
-            EstimateText.Text = $"预计 {BatteryFormat.Duration(estimateFull)}后充满";
+            SetValue(EstimateText, $"预计 {BatteryFormat.Duration(estimateFull)}后充满");
         }
         else if (info.RemainingTime is { } estimateRemaining)
         {
-            EstimateText.Text = $"剩余可用约 {BatteryFormat.Duration(estimateRemaining)}";
+            SetValue(EstimateText, $"剩余可用约 {BatteryFormat.Duration(estimateRemaining)}");
         }
         else
         {
-            EstimateText.Text = info.Charging ? "正在充电" : "—";
+            SetValue(EstimateText, info.Charging ? "正在充电" : "—");
         }
 
         if (info.Charging && info.ChargeRateMw is > 0)
         {
-            ValuePowerLabel.Text = "充电功率";
-            ValuePowerText.Text = BatteryFormat.Power(info.ChargeRateMw.Value);
+            SetValue(ValuePowerLabel, "充电功率");
+            SetValue(ValuePowerText, BatteryFormat.Power(info.ChargeRateMw.Value));
             ValuePowerText.Foreground = new SolidColorBrush(ChargingColor);
         }
         else if (info.Discharging && info.DischargeRateMw is > 0)
         {
-            ValuePowerLabel.Text = "放电功率";
-            ValuePowerText.Text = BatteryFormat.Power(info.DischargeRateMw.Value);
+            SetValue(ValuePowerLabel, "放电功率");
+            SetValue(ValuePowerText, BatteryFormat.Power(info.DischargeRateMw.Value));
             ValuePowerText.Foreground = new SolidColorBrush(WarningColor);
         }
         else
         {
-            ValuePowerLabel.Text = "充电功率";
-            ValuePowerText.Text = "—";
+            SetValue(ValuePowerLabel, "充电功率");
+            SetValue(ValuePowerText, "—");
             ValuePowerText.Foreground = NeutralText;
         }
 
-        ValueRemainingText.Text = info.RemainingCapacityMwh is { } remaining
+        SetValue(ValueRemainingText, info.RemainingCapacityMwh is { } remaining
             ? $"{BatteryFormat.Energy(remaining)}（{percent}%）"
-            : $"{percent}%";
-        ValueFullText.Text = info.FullChargeCapacityMwh is { } full ? BatteryFormat.Energy(full) : "—";
-        ValueDesignText.Text = info.DesignedCapacityMwh is { } designed ? BatteryFormat.Energy(designed) : "—";
+            : $"{percent}%");
+        SetValue(ValueFullText, info.FullChargeCapacityMwh is { } full ? BatteryFormat.Energy(full) : "—");
+        SetValue(ValueDesignText, info.DesignedCapacityMwh is { } designed ? BatteryFormat.Energy(designed) : "—");
 
         if (info.HealthPercent is { } health)
         {
-            ValueHealthText.Text = $"{health:F1}%";
+            SetValue(ValueHealthText, $"{health:F1}%");
             ValueHealthText.Foreground = new SolidColorBrush(
                 health >= 80 ? ChargingColor : health >= 60 ? WarningColor : DangerColor);
         }
         else
         {
-            ValueHealthText.Text = "—";
+            SetValue(ValueHealthText, "—");
             ValueHealthText.Foreground = NeutralText;
         }
 
-        ValueCycleText.Text = info.CycleCount is { } cycles ? $"{cycles} 次" : "—";
+        SetValue(ValueCycleText, info.CycleCount is { } cycles ? $"{cycles} 次" : "—");
 
         if (info.VoltageMv is > 0)
         {
-            ValueVoltageText.Text = info.VoltageMv.Value >= 1000
+            SetValue(ValueVoltageText, info.VoltageMv.Value >= 1000
                 ? $"{info.VoltageMv.Value / 1000.0:F2} V"
-                : $"{info.VoltageMv.Value} mV";
+                : $"{info.VoltageMv.Value} mV");
         }
         else
         {
-            ValueVoltageText.Text = "—";
+            SetValue(ValueVoltageText, "—");
         }
 
         if (info.UntilFullTime is { } untilFull)
         {
-            ValueTimeLabel.Text = "预计充满";
-            ValueTimeText.Text = BatteryFormat.Duration(untilFull);
+            SetValue(ValueTimeLabel, "预计充满");
+            SetValue(ValueTimeText, BatteryFormat.Duration(untilFull));
         }
         else if (info.RemainingTime is { } remainingTime)
         {
-            ValueTimeLabel.Text = "剩余可用";
-            ValueTimeText.Text = BatteryFormat.Duration(remainingTime);
+            SetValue(ValueTimeLabel, "剩余可用");
+            SetValue(ValueTimeText, BatteryFormat.Duration(remainingTime));
         }
         else
         {
-            ValueTimeLabel.Text = info.Charging ? "预计充满" : "剩余可用";
-            ValueTimeText.Text = "—";
+            SetValue(ValueTimeLabel, info.Charging ? "预计充满" : "剩余可用");
+            SetValue(ValueTimeText, "—");
         }
     }
 
     private void SetPill(string text, Windows.UI.Color color)
     {
+        bool changed = PillText.Text != text;
         PillText.Text = text;
         PillText.Foreground = new SolidColorBrush(color);
         StatusPill.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x26, color.R, color.G, color.B));
+        // 充电 ↔ 放电切换是这张卡上最值得被看见的一次变化：胶囊点一下。
+        if (changed && IsLoaded) CardInteraction.Pulse(StatusPill, 1.06f);
+    }
+
+    /// <summary>
+    /// 数值只在真的变了的时候才写并点一下。每秒一拍的采样里绝大多数值都不变，
+    /// 无条件重写会让"点一下"变成持续的抖动。
+    /// </summary>
+    private static void SetValue(TextBlock target, string text)
+    {
+        if (target.Text == text) return;
+        target.Text = text;
+        CardInteraction.Pulse(target, 1.03f);
     }
 
 }

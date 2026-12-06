@@ -10,6 +10,115 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <!-- Other merged dictionaries here -->
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- ================= 内置插件卡片的共享调色板 =================
+                 四个内置卡片（音乐/充电 × 岛体/聚光卡）此前各自写死中性色，值还不一样：
+                 岛体用 #33FFFFFF、聚光卡用 #26FFFFFF，同一种"次级底"在两处深浅不同。
+                 这里收成一套，成对给出明暗两档 —— 只写一套就等于把卡片钉死在一种主题里，
+                 浅色用户会直接看到白字压白底。数值含义见各键的注释。 -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <!-- 次级底：按钮底、进度轨道、图标芯片。一档很浅的中性色。 -->
+                    <SolidColorBrush x:Key="CardNeutralFillBrush" Color="#14000000" />
+                    <!-- 悬停底：比次级底亮一档，指针划过时"浮起"的主要来源。 -->
+                    <SolidColorBrush x:Key="CardHoverFillBrush" Color="#22000000" />
+                    <!-- 按压底：再亮一档，但只持续按下的那一小段时间。 -->
+                    <SolidColorBrush x:Key="CardPressedFillBrush" Color="#30000000" />
+                    <!-- 轨道：进度条未填充部分，比次级底更淡，避免与按钮底抢注意力。 -->
+                    <SolidColorBrush x:Key="CardTrackFillBrush" Color="#1A000000" />
+                    <!-- 描边：1px 发丝线，把封面/面板从底衬里"抠"出来。 -->
+                    <SolidColorBrush x:Key="CardHairlineBrush" Color="#1F000000" />
+                    <!-- 分隔线：详情列表的行间隔，比描边更淡。 -->
+                    <SolidColorBrush x:Key="CardDividerBrush" Color="#14000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="CardNeutralFillBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="CardHoverFillBrush" Color="#2EFFFFFF" />
+                    <SolidColorBrush x:Key="CardPressedFillBrush" Color="#3DFFFFFF" />
+                    <SolidColorBrush x:Key="CardTrackFillBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="CardHairlineBrush" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="CardDividerBrush" Color="#14FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="CardNeutralFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="CardHoverFillBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="CardPressedFillBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="CardTrackFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="CardHairlineBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                    <SolidColorBrush x:Key="CardDividerBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- ================= 内置插件卡片的共享样式 =================
+                 取值与 Modules/CardDesign.cs 里的令牌一一对应；改令牌时两处一起改。 -->
+
+            <!-- 卡片内的圆形图标按钮：直径由调用方给 Width/Height，圆角取直径一半。
+                 反馈分两层：底色由 VisualState 负责（悬停/按压亮一档），
+                 缩放由 CardInteraction.Attach 负责（组合级、不重排）。 -->
+            <Style x:Key="CardIconButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualStateGroup.Transitions>
+                                            <VisualTransition GeneratedDuration="0:0:0.12" />
+                                        </VisualStateGroup.Transitions>
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Background" Value="{ThemeResource CardHoverFillBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Background" Value="{ThemeResource CardPressedFillBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 次级文字（标签、单位、来源应用）：全卡片统一 11 号 + 三级色。 -->
+            <Style x:Key="CardCaptionTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+                <Setter Property="MaxLines" Value="1" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+
+            <!-- 正文（艺术家、状态描述）：13 号 + 二级色。 -->
+            <Style x:Key="CardBodyTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="MaxLines" Value="1" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+
             <!-- 设置页卡片样式 -->
             <Style x:Key="SettingsCardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />

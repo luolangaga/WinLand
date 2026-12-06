@@ -16,8 +16,16 @@ internal static class Motion
     internal static TimeSpan Duration(double milliseconds) => TimeSpan.FromMilliseconds(Enabled ? milliseconds : 1);
 
     internal static Visual Visual(UIElement element) => ElementCompositionPreview.GetElementVisual(element);
-    internal static CompositionEasingFunction Ease(Compositor compositor) =>
-        compositor.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0), new Vector2(0.2f, 1));
+
+    // 缓动函数是纯常量：原来每次调用都新建一个，音频/进度/歌词每拍都要用，等于每秒上百个合成对象。
+    private static readonly Dictionary<Compositor, CompositionEasingFunction> EaseCache = [];
+    internal static CompositionEasingFunction Ease(Compositor compositor)
+    {
+        if (EaseCache.TryGetValue(compositor, out var cached)) return cached;
+        var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0), new Vector2(0.2f, 1));
+        EaseCache[compositor] = ease;
+        return ease;
+    }
 
     // StartingValue is sampled by the compositor, including an interrupted animation's current value.
     // Reading Visual.Scale/Opacity in C# would only read the base value, causing a visible restart.
@@ -99,6 +107,25 @@ internal sealed class ProgressMotion
         if (Math.Abs(ratio - _ratio) < 0.000001) return;
         _ratio = ratio;
         Motion.Scalar(_state, "Ratio", (float)ratio, milliseconds);
+    }
+
+    /// <summary>
+    /// 直接落值，不起补间。播放中进度每秒只走千分之几，33ms 一拍地去重启一条 100ms 的补间，
+    /// 等于让合成器一直处在"被打断→重算"里 —— 顺带把整张卡的合成预算吃掉。连续推进必须走这里。
+    /// </summary>
+    internal void SetDirect(double ratio, double width)
+    {
+        ratio = Math.Clamp(ratio, 0, 1);
+        if (Math.Abs(width - _width) > 0.01)
+        {
+            _width = width;
+            _fill.Width = width;
+            _state.InsertScalar("Width", (float)width);
+        }
+        if (Math.Abs(ratio - _ratio) < 0.000001) return;
+        _ratio = ratio;
+        _state.StopAnimation("Ratio");
+        _state.InsertScalar("Ratio", (float)ratio);
     }
 }
 

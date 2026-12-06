@@ -8,36 +8,17 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <!-- 聚光卡在浅色主题下是浅底，插件自己的中性色必须成对给出（文字用系统画刷，见下方 ThemeResource） -->
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="SpotlightRingTrackBrush" Color="#26000000" />
-                    <SolidColorBrush x:Key="SpotlightDividerBrush" Color="#14000000" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="SpotlightRingTrackBrush" Color="#26FFFFFF" />
-                    <SolidColorBrush x:Key="SpotlightDividerBrush" Color="#14FFFFFF" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="SpotlightRingTrackBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="SpotlightDividerBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-        </ResourceDictionary>
-    </UserControl.Resources>
-
     <!-- 电池超级展开卡：左侧大进度环 + 右侧高级信息（容量/健康/循环/电压/预计时间）。
          数值都在代码里填，读不到的项显示 "—"。 -->
     <Grid>
-    <Grid Padding="28,26,28,22" ColumnSpacing="36">
+    <Grid Padding="28,26,28,22" ColumnSpacing="32">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="0.95*" />
+            <ColumnDefinition Width="0.92*" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
         <StackPanel
+            x:Name="RingColumn"
             Grid.Column="0"
             HorizontalAlignment="Center"
             Spacing="16"
@@ -68,12 +49,14 @@
                     VerticalAlignment="Center"
                     IsIndeterminate="False"
                     Foreground="#FF6CCB5F"
-                    Background="{ThemeResource SpotlightRingTrackBrush}" />
+                    Background="{ThemeResource CardTrackFillBrush}" />
                 <StackPanel
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                     <TextBlock
+                        x:Name="PercentBig"
                         HorizontalAlignment="Center"
+                        FontFamily="Segoe UI Variable Display"
                         FontSize="48"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource TextFillColorPrimaryBrush}"
@@ -100,190 +83,201 @@
                 Padding="14,6,14,6"
                 HorizontalAlignment="Center"
                 Background="#266CCB5F"
-                CornerRadius="12">
+                CornerRadius="13">
                 <TextBlock
                     x:Name="PillText"
                     FontSize="12"
+                    FontWeight="SemiBold"
                     Foreground="#FF6CCB5F"
                     Text="正在充电" />
             </Border>
         </StackPanel>
 
-        <StackPanel
-            x:Name="InfoPanel"
-            Grid.Column="1"
-            VerticalAlignment="Center">
-            <TextBlock Text="电池详情" FontSize="11" Margin="0,0,0,12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    x:Name="ValuePowerLabel"
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="充电功率" />
-                <TextBlock
-                    x:Name="ValuePowerText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="#FF6CCB5F"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="剩余容量" />
-                <TextBlock
-                    x:Name="ValueRemainingText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="满充容量" />
-                <TextBlock
-                    x:Name="ValueFullText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="设计容量" />
-                <TextBlock
-                    x:Name="ValueDesignText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="电池健康" />
-                <TextBlock
-                    x:Name="ValueHealthText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="循环次数" />
-                <TextBlock
-                    x:Name="ValueCycleText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="电池电压" />
-                <TextBlock
-                    x:Name="ValueVoltageText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-            <Border Height="1" Background="{ThemeResource SpotlightDividerBrush}" />
-            <Grid Height="42" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    x:Name="ValueTimeLabel"
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="预计充满" />
-                <TextBlock
-                    x:Name="ValueTimeText"
-                    Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    FontSize="16"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Text="—" />
-            </Grid>
-        </StackPanel>
+        <!-- 右侧详情：八行 label/value 收进一张圆角面板里，行间用发丝分隔线，
+             面板自带次级底 —— 之前是八行直接浮在卡片底上，读起来像一张散开的清单而不是一组数据。 -->
+        <Grid Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="电池详情" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <Border
+                x:Name="InfoCard"
+                Margin="0,26,0,0"
+                Padding="16,4,16,4"
+                Background="{ThemeResource CardNeutralFillBrush}"
+                BorderBrush="{ThemeResource CardHairlineBrush}"
+                BorderThickness="1"
+                CornerRadius="16">
+                <StackPanel x:Name="InfoPanel">
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ValuePowerLabel"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="充电功率" />
+                        <TextBlock
+                            x:Name="ValuePowerText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="#FF6CCB5F"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="剩余容量" />
+                        <TextBlock
+                            x:Name="ValueRemainingText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="满充容量" />
+                        <TextBlock
+                            x:Name="ValueFullText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="设计容量" />
+                        <TextBlock
+                            x:Name="ValueDesignText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="电池健康" />
+                        <TextBlock
+                            x:Name="ValueHealthText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="循环次数" />
+                        <TextBlock
+                            x:Name="ValueCycleText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="电池电压" />
+                        <TextBlock
+                            x:Name="ValueVoltageText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                    <Border Height="1" Background="{ThemeResource CardDividerBrush}" />
+                    <Grid Height="42" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ValueTimeLabel"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="预计充满" />
+                        <TextBlock
+                            x:Name="ValueTimeText"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="—" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
     </Grid>
 </UserControl>

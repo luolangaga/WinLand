@@ -21,7 +21,7 @@ public sealed partial class MediaSpotlightView : UserControl
     private readonly List<TextBlock> _lines = [];
     private DispatcherQueueTimer? _tick;
     private CancellationTokenSource? _lyricsCts;
-    private string? _lyricsKey;
+    private string? _keyTitle, _keyArtist;
     private IReadOnlyList<LyricLine>? _lyricLines;
     private int _lineIndex = -1;
     private bool _manualLyrics, _waiting, _dragging;
@@ -41,7 +41,25 @@ public sealed partial class MediaSpotlightView : UserControl
             if (!_manualLyrics && _lineIndex >= 0) MoveToLine(_lineIndex, false);
         };
         ProgressArea.SizeChanged += (_, _) => UpdateProgressVisual();
-        Loaded += (_, _) => { _theme.Changed += OnThemeChanged; ViewModel.PropertyChanged += OnViewModelChanged; OnThemeChanged(); StartTick(); };
+        Loaded += (_, _) =>
+        {
+            _theme.Changed += OnThemeChanged; ViewModel.PropertyChanged += OnViewModelChanged; OnThemeChanged(); StartTick();
+            // 悬停 / 按压反馈：七个按钮同一套幅度与时长。
+            foreach (var button in new[] { PrevButton, PlayPauseButton, NextButton, PrevSessionButton, NextSessionButton })
+                CardInteraction.Attach(button);
+            // 封面投影落在背后那层空宿主上（子视觉画在元素内容之上，直接挂封面会把它盖住）。
+            CardInteraction.AddShadow(CoverShadowHost, _theme.IsLight);
+            SyncKnobPose();
+            // 入场：封面 → 文字 → 歌词 → 播控，四档错峰，总时长压在 500ms 内。
+            // 封面与它的投影一起入场（投影挂在同一组的另一个子元素上，分开动会先露出影子）。
+            // 封面带缩放：只做位移的大块面几乎看不出在动，缩放才让入场有舞台感。
+            CardInteraction.Enter(CoverGroup, 0, 18, .92f);
+            CardInteraction.Enter(TitleText, 1, 14);
+            CardInteraction.Enter(ArtistText, 1, 14);
+            CardInteraction.Enter(AlbumText, 2, 12);
+            CardInteraction.Enter(SourceAppText, 2, 12);
+            CardInteraction.Enter(TransportRow, 3, 14);
+        };
         Unloaded += (_, _) => { _theme.Changed -= OnThemeChanged; ViewModel.PropertyChanged -= OnViewModelChanged; OnHostClosed(); };
     }
 
@@ -52,12 +70,14 @@ public sealed partial class MediaSpotlightView : UserControl
     private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MediaViewModel.HasProgress)) ConfigureLyricsMode();
-        if (e.PropertyName == nameof(MediaViewModel.LyricsEnabled)) _lyricsKey = null;
+        if (e.PropertyName == nameof(MediaViewModel.LyricsEnabled)) { _keyTitle = null; _keyArtist = null; }
+        // 播放/暂停图标换了：轻微点一下，变化被看见但不被强调。
+        if (e.PropertyName == nameof(MediaViewModel.PlayPauseGlyph)) CardInteraction.Pulse(PlayPauseIcon);
     }
 
     public void OnHostClosed()
     {
-        _tick?.Stop(); _timelineClock.Stop(); CancelLyrics(); _lyricsKey = null;
+        _tick?.Stop(); _timelineClock.Stop(); CancelLyrics(); _keyTitle = null; _keyArtist = null;
         StopWaiting();
         Motion.Visual(LyricsStack).StopAnimation("Translation");
         foreach (var line in _lines) { Motion.Visual(line).StopAnimation("Scale"); Motion.Visual(line).StopAnimation("Opacity"); }
@@ -93,10 +113,13 @@ public sealed partial class MediaSpotlightView : UserControl
             if (_lyricLines != null) ResetLyrics();
             ShowFallback("歌词已关闭"); return;
         }
-        var key = $"{ViewModel.Title}\u0001{ViewModel.Artist}";
-        if (key != _lyricsKey)
+        // 每拍都拼一遍 key 是白分配：只在曲目真的换了的时候比一次。
+        if (!string.Equals(ViewModel.Title, _keyTitle, StringComparison.Ordinal)
+            || !string.Equals(ViewModel.Artist, _keyArtist, StringComparison.Ordinal))
         {
-            _lyricsKey = key; ResetLyrics();
+            _keyTitle = ViewModel.Title; _keyArtist = ViewModel.Artist;
+            string key = $"{_keyTitle}\u0001{_keyArtist}";
+            ResetLyrics();
             if (string.IsNullOrWhiteSpace(ViewModel.Title)) { ShowFallback("暂无播放内容"); return; }
             if (_lyrics == null) { ShowFallback("这应该不是歌曲。"); return; }
             ShowFallback("正在寻找歌词", true);
@@ -104,11 +127,11 @@ public sealed partial class MediaSpotlightView : UserControl
             try
             {
                 var lines = await _lyrics.FetchAsync(ViewModel.Title, ViewModel.Artist, ViewModel.Duration, token);
-                if (token.IsCancellationRequested || key != _lyricsKey || !IsLoaded) return;
+                if (token.IsCancellationRequested || key != $"{_keyTitle}\u0001{_keyArtist}" || !IsLoaded) return;
                 if (lines is { Count: > 0 }) BuildLyrics(lines); else ShowFallback("这应该不是歌曲。");
             }
             catch (OperationCanceledException) { return; }
-            catch { if (!token.IsCancellationRequested && key == _lyricsKey && IsLoaded) ShowFallback("这应该不是歌曲。"); }
+            catch { if (!token.IsCancellationRequested && key == $"{_keyTitle}\u0001{_keyArtist}" && IsLoaded) ShowFallback("这应该不是歌曲。"); }
         }
         if (_lyricLines is not { Count: > 0 }) return;
         if (_manualLyrics) return;
@@ -118,10 +141,16 @@ public sealed partial class MediaSpotlightView : UserControl
         if (index != _lineIndex) MoveToLine(index);
     }
 
+    /// <summary>时间轴有序，二分即可；长歌词（几百行）下线性扫描每拍都是白跑。</summary>
     private static int FindLine(IReadOnlyList<LyricLine> lines, TimeSpan position)
     {
-        int index = -1;
-        for (int i = 0; i < lines.Count && lines[i].Time <= position; i++) index = i;
+        int low = 0, high = lines.Count - 1, index = -1;
+        while (low <= high)
+        {
+            int mid = (low + high) >> 1;
+            if (lines[mid].Time <= position) { index = mid; low = mid + 1; }
+            else high = mid - 1;
+        }
         return index;
     }
     private void BuildLyrics(IReadOnlyList<LyricLine> lines)
@@ -171,15 +200,22 @@ public sealed partial class MediaSpotlightView : UserControl
     private void MoveToLine(int index, bool animate = true)
     {
         int previous = _lineIndex; _lineIndex = index;
-        // Only nearby rows need compositor animations, even for very long songs.
-        for (int i = 0; i < _lines.Count; i++)
+        int count = _lines.Count;
+        // 只动"新旧两处各自周围 4 行"这一小窗：过去是遍历全部歌词行，每行都取 visual、
+        // 每行都写 FontWeight（写字体权重会触发文本重新测量与重排）。长歌词下一次换行
+        // 就是上百次重排 —— 这是聚光卡卡顿的第二大来源。现在窗口外的行本来就已经是全透明，
+        // 不需要再碰。
+        int from = Math.Max(0, (previous < 0 ? index : Math.Min(previous, index)) - 4);
+        int to = Math.Min(count - 1, (previous < 0 ? index : Math.Max(previous, index)) + 4);
+        for (int i = from; i <= to; i++)
         {
             int distance = Math.Abs(i - index);
             var visual = Motion.Visual(_lines[i]);
             float opacity = distance switch { 0 => 1, 1 => .48f, 2 => .22f, 3 => .08f, _ => 0 };
             float scale = distance == 0 ? 1.035f : .96f;
-            _lines[i].FontWeight = distance == 0 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-            if (distance > 3 && (previous < 0 || Math.Abs(i - previous) > 3)) { visual.Opacity = 0; continue; }
+            // 字体权重只在"真的换人"时写：只影响离开和进入的那两行。
+            var weight = distance == 0 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            if (_lines[i].FontWeight != weight) _lines[i].FontWeight = weight;
             if (animate && previous >= 0)
             { Motion.Scalar(visual, "Opacity", opacity, 440); Motion.Vector(visual, "Scale", new Vector3(scale, scale, 1), 540); }
             else { visual.StopAnimation("Opacity"); visual.StopAnimation("Scale"); visual.Opacity = opacity; visual.Scale = new Vector3(scale, scale, 1); }
@@ -236,13 +272,25 @@ public sealed partial class MediaSpotlightView : UserControl
     internal void PreviewAudio(float bass, float mid, float treble) => _previewAudio = new Vector3(bass, mid, treble);
     internal void PreviewLyrics(IReadOnlyList<LyricLine>? lines)
     {
-        _lyricsKey = $"{ViewModel.Title}\u0001{ViewModel.Artist}";
+        _keyTitle = ViewModel.Title; _keyArtist = ViewModel.Artist;
         ResetLyrics();
         if (lines is { Count: > 0 }) BuildLyrics(lines); else ShowFallback("这应该不是歌曲。");
     }
 #endif
 
     // ---- 进度与拖动 ----
+
+    private bool _hovering;
+
+    /// <summary>拇指只在指针压上来时放大：平时安静，悬停/拖动时才长成明确的抓手。</summary>
+    private void SyncKnobPose()
+    {
+        var visual = Motion.Visual(ProgressKnob);
+        if (ProgressKnob.ActualWidth > 0)
+            visual.CenterPoint = new Vector3((float)(ProgressKnob.ActualWidth / 2), (float)(ProgressKnob.ActualHeight / 2), 0);
+        float scale = _dragging ? 1.28f : _hovering ? 1.16f : 1f;
+        Motion.Vector(visual, "Scale", new Vector3(scale, scale, 1), CardDesign.Micro);
+    }
 
     private void UpdateProgressVisual()
     {
@@ -251,7 +299,8 @@ public sealed partial class MediaSpotlightView : UserControl
         double width = ProgressArea.ActualWidth;
         if (width <= 0) return;
 
-        ApplyRatio(ViewModel.Progress, width);
+        // 播放中进度是连续推进的：直接落值，不再每拍重启一条 100ms 补间。
+        _progressMotion.SetDirect(ViewModel.Progress, width);
         ProgressKnob.Visibility = ViewModel.HasProgress ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -266,6 +315,7 @@ public sealed partial class MediaSpotlightView : UserControl
         _dragging = true;
         ProgressArea.CapturePointer(e.Pointer);
         UpdateDrag(ProgressArea.ActualWidth > 0 ? e.GetCurrentPoint(ProgressArea).Position.X : 0);
+        SyncKnobPose();
         e.Handled = true;
     }
 
@@ -288,6 +338,7 @@ public sealed partial class MediaSpotlightView : UserControl
         var target = TimeSpan.FromTicks((long)(ViewModel.Duration.Ticks * ratio));
         ViewModel.SeekTo?.Invoke(target);
         PositionText.Text = MediaViewModel.FormatTime(target);
+        SyncKnobPose();
         e.Handled = true;
     }
 
@@ -295,6 +346,19 @@ public sealed partial class MediaSpotlightView : UserControl
     {
         _dragging = false;
         PositionText.Text = ViewModel.PositionText;
+        SyncKnobPose();
+    }
+
+    private void ProgressArea_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _hovering = true;
+        SyncKnobPose();
+    }
+
+    private void ProgressArea_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _hovering = false;
+        SyncKnobPose();
     }
 
     private double UpdateDrag(double x)

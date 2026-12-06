@@ -70,10 +70,15 @@ public sealed class MediaViewModel : INotifyPropertyChanged
         get => _isPlaying;
         set
         {
-            if (SetField(ref _isPlaying, value))
-            {
-                Raise(nameof(PlayPauseGlyph));
-            }
+            if (_isPlaying == value) return;
+            _isPlaying = value;
+
+            // 派生属性先报，本体后报。
+            // <see cref="IsPlaying"/> 的订阅者要动律动条 / 光晕 / 进度计时器（组合级动画），
+            // 任何一次动画失败都会从 PropertyChanged 冒出去；若图标挂在后面，
+            // 它就永远收不到这一拍 —— 界面上表现为"不管放没放，都是同一个图标"。
+            Raise(nameof(PlayPauseGlyph));
+            Raise(nameof(IsPlaying));
         }
     }
 

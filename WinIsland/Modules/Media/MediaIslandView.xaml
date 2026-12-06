@@ -11,26 +11,6 @@
 
     <UserControl.Resources>
         <ResourceDictionary>
-            <!-- 岛体在浅色主题（Fluent）下是浅底，插件自己的中性色也必须成对给出：
-                 只写死一套白色，浅色岛上就是白字压白底（文字直接用系统画刷，见下方 ThemeResource） -->
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="MediaNeutralFillBrush" Color="#33000000" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="MediaNeutralFillBrush" Color="#33FFFFFF" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="MediaNeutralFillBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-            <Style x:Key="TransportButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Setter Property="Padding" Value="10" />
-                <Setter Property="CornerRadius" Value="8" />
-            </Style>
             <!-- 标题的两个档位：展开态更亮一档，代码里按形态切换 Style。
                  颜色必须留在 Style 里走 ThemeResource —— 代码里直接赋 Foreground 会打断主题引用，
                  浅色主题下就变成白字压白底。 -->
@@ -45,7 +25,7 @@
 
     <!-- 单一变形视图：所有元素常驻可视树，
          紧凑↔展开之间动画各元素的位置/尺寸/透明度，实现 iOS 风格的流畅变形 -->
-    <Grid x:Name="RootGrid" Padding="8,0,14,0">
+    <Grid x:Name="RootGrid" Padding="10,0,14,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -53,7 +33,7 @@
         </Grid.RowDefinitions>
 
         <!-- 节奏光晕层（展开态播放时随实时音频频段能量脉动） -->
-        <Grid x:Name="GlowLayer" Grid.RowSpan="2" Opacity="0" IsHitTestVisible="False">
+        <Grid x:Name="GlowLayer" Grid.RowSpan="3" Opacity="0" IsHitTestVisible="False">
             <island:AmbientBackdrop x:Name="BackgroundScene" />
         </Grid>
 
@@ -65,22 +45,27 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- 封面：紧凑 26x26 → 展开 72x72，CornerRadius 7→14 -->
+            <!-- 封面：紧凑 26x26 → 展开 64x64，CornerRadius 7→14。
+                 外圈 1px 发丝描边把封面从黑胶囊里"抠"出来 —— 岛体是纯黑底，
+                 深色封面贴上去会直接融进去，看不出边界。 -->
             <Border
                 x:Name="Cover"
                 Width="26"
                 Height="26"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Center"
-                Background="Transparent">
-                <media:AlbumArtView x:Name="CoverArt" PlaceholderSize="12" ArtworkRadius="7" PlaceholderFill="{ThemeResource MediaNeutralFillBrush}" Source="{x:Bind ViewModel.Thumbnail, Mode=OneWay}" />
+                Background="Transparent"
+                BorderBrush="{ThemeResource CardHairlineBrush}"
+                BorderThickness="1"
+                CornerRadius="7">
+                <media:AlbumArtView x:Name="CoverArt" PlaceholderSize="12" ArtworkRadius="6" PlaceholderFill="{ThemeResource CardNeutralFillBrush}" Source="{x:Bind ViewModel.Thumbnail, Mode=OneWay}" />
             </Border>
 
             <!-- 标题 + 艺术家 + 来源应用 -->
             <StackPanel
                 Grid.Column="1"
                 VerticalAlignment="Center"
-                Spacing="2">
+                Spacing="1">
                 <TextBlock
                     x:Name="Title"
                     FontSize="12"
@@ -102,7 +87,7 @@
                     Height="0"
                     Opacity="0"
                     Orientation="Horizontal"
-                    Spacing="4"
+                    Spacing="5"
                     VerticalAlignment="Center">
                     <Image
                         x:Name="SourceAppIconImg"
@@ -113,11 +98,8 @@
                         Visibility="{x:Bind ViewModel.SourceAppIconVisibility, Mode=OneWay}" />
                     <TextBlock
                         x:Name="SourceAppText"
-                        FontSize="10"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        MaxLines="1"
+                        Style="{StaticResource CardCaptionTextStyle}"
                         Text="{x:Bind ViewModel.SourceAppName, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis"
                         VerticalAlignment="Center" />
                 </StackPanel>
             </StackPanel>
@@ -156,7 +138,9 @@
             </StackPanel>
         </Grid>
 
-        <!-- 播控（展开态可见）+ 会话切换 -->
+        <!-- 播控（展开态可见）+ 会话切换。
+             三个主控按钮直径 36/44/36：播放键最大且带底色，主次一眼分明；
+             间距 8 让它们成组，而不是散在 420 宽的岛里各自为政。 -->
         <Grid x:Name="ControlsRow" Grid.Row="1" Height="0" Opacity="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -166,9 +150,12 @@
             <Button
                 x:Name="PrevSessionBtn"
                 Grid.Column="0"
+                Width="30"
+                Height="30"
                 AutomationProperties.Name="上一个媒体应用" AutomationProperties.AutomationId="MediaPrevSession_Click" Click="PrevSession_Click"
-                Style="{StaticResource TransportButtonStyle}"
-                Padding="6"
+                CornerRadius="15"
+                Style="{StaticResource CardIconButtonStyle}"
+                VerticalAlignment="Center"
                 Visibility="{x:Bind ViewModel.SwitcherVisibility, Mode=OneWay}">
                 <FontIcon FontSize="12" Glyph="&#xE76B;" />
             </Button>
@@ -177,35 +164,41 @@
                 Grid.Column="1"
                 HorizontalAlignment="Center"
                 Orientation="Horizontal"
-                Spacing="18">
-                <Button AutomationProperties.Name="上一首" AutomationProperties.AutomationId="MediaPrevious_Click" Click="Previous_Click" Style="{StaticResource TransportButtonStyle}">
-                    <FontIcon FontSize="16" Glyph="&#xE892;" />
+                Spacing="8"
+                VerticalAlignment="Center">
+                <Button Width="36" Height="36" AutomationProperties.Name="上一首" AutomationProperties.AutomationId="MediaPrevious_Click" Click="Previous_Click" CornerRadius="18" Style="{StaticResource CardIconButtonStyle}">
+                    <FontIcon FontSize="15" Glyph="&#xE892;" />
                 </Button>
-                <Button Background="{ThemeResource MediaNeutralFillBrush}" Width="40" Height="40" Padding="0" AutomationProperties.Name="播放或暂停" AutomationProperties.AutomationId="MediaPlayPause_Click" Click="PlayPause_Click" Style="{StaticResource TransportButtonStyle}">
-                    <FontIcon FontSize="20" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
+                <Button x:Name="PlayPauseBtn" Background="{ThemeResource CardNeutralFillBrush}" Width="44" Height="44" AutomationProperties.Name="播放或暂停" AutomationProperties.AutomationId="MediaPlayPause_Click" Click="PlayPause_Click" CornerRadius="22" Style="{StaticResource CardIconButtonStyle}">
+                    <FontIcon x:Name="PlayPauseIcon" FontSize="18" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
                 </Button>
-                <Button AutomationProperties.Name="下一首" AutomationProperties.AutomationId="MediaNext_Click" Click="Next_Click" Style="{StaticResource TransportButtonStyle}">
-                    <FontIcon FontSize="16" Glyph="&#xE893;" />
+                <Button Width="36" Height="36" AutomationProperties.Name="下一首" AutomationProperties.AutomationId="MediaNext_Click" Click="Next_Click" CornerRadius="18" Style="{StaticResource CardIconButtonStyle}">
+                    <FontIcon FontSize="15" Glyph="&#xE893;" />
                 </Button>
             </StackPanel>
             <Button
                 x:Name="NextSessionBtn"
                 Grid.Column="2"
+                Width="30"
+                Height="30"
                 AutomationProperties.Name="下一个媒体应用" AutomationProperties.AutomationId="MediaNextSession_Click" Click="NextSession_Click"
-                Style="{StaticResource TransportButtonStyle}"
-                Padding="6"
+                CornerRadius="15"
+                Style="{StaticResource CardIconButtonStyle}"
+                VerticalAlignment="Center"
                 Visibility="{x:Bind ViewModel.SwitcherVisibility, Mode=OneWay}">
                 <FontIcon FontSize="12" Glyph="&#xE76C;" />
             </Button>
         </Grid>
 
-        <!-- 进度条（展开态可见，媒体支持时才显示） -->
+        <!-- 进度条（展开态可见，媒体支持时才显示）。
+             轨道 4px、圆头 2；拇指 11px 并带一圈底色描边，
+             保证拇指压在轨道上时仍能看出"这是个可拖的东西"。 -->
         <Grid
             x:Name="ProgressRow"
             Grid.Row="2"
             Height="0"
             Opacity="0"
-            ColumnSpacing="6"
+            ColumnSpacing="8"
             VerticalAlignment="Center"
             Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}">
             <Grid.ColumnDefinitions>
@@ -216,16 +209,17 @@
             <TextBlock
                 x:Name="PositionText"
                 Grid.Column="0"
-                FontSize="10"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Style="{StaticResource CardCaptionTextStyle}"
                 VerticalAlignment="Center"
                 Text="{x:Bind ViewModel.PositionText, Mode=OneWay}" />
             <Grid
                 x:Name="ProgressArea"
                 Grid.Column="1"
-                Height="12"
+                Height="16"
                 Background="Transparent"
                 PointerCaptureLost="ProgressArea_PointerCaptureLost"
+                PointerEntered="ProgressArea_PointerEntered"
+                PointerExited="ProgressArea_PointerExited"
                 PointerMoved="ProgressArea_PointerMoved"
                 PointerPressed="ProgressArea_PointerPressed"
                 PointerReleased="ProgressArea_PointerReleased"
@@ -234,7 +228,7 @@
                 <Border
                     Height="4"
                     VerticalAlignment="Center"
-                    Background="{ThemeResource MediaNeutralFillBrush}"
+                    Background="{ThemeResource CardTrackFillBrush}"
                     CornerRadius="2" />
                 <Border
                     x:Name="ProgressFill"
@@ -246,8 +240,8 @@
                     CornerRadius="2" />
                 <Ellipse
                     x:Name="ProgressKnob"
-                    Width="9"
-                    Height="9"
+                    Width="11"
+                    Height="11"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
                     Fill="{ThemeResource TextFillColorPrimaryBrush}"
@@ -256,8 +250,7 @@
             <TextBlock
                 x:Name="DurationText"
                 Grid.Column="2"
-                FontSize="10"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Style="{StaticResource CardCaptionTextStyle}"
                 VerticalAlignment="Center"
                 Text="{x:Bind ViewModel.DurationText, Mode=OneWay}" />
         </Grid>
