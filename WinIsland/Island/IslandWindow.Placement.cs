@@ -1204,7 +1204,7 @@ public sealed partial class IslandWindow
 
     private void SyncStrip()
     {
-        bool want = _overlayMode == RuleDisplayMode.Strip && !_fsPeek && !_spotlightOccluded;
+        bool want = _settings.Get("island.visible", true) && _overlayMode == RuleDisplayMode.Strip && !_fsPeek && !_spotlightOccluded;
         if (!want)
         {
             _strip?.HideStrip();
@@ -1255,6 +1255,10 @@ public sealed partial class IslandWindow
             _hover = false;
             ClearTouchExpand();
             _input.End();   // 隐藏前先还原样式；_shown 已为 false，Exited 不会再触发收起
+            // Detach restores WS_VISIBLE. Do it before Hide so the next watchdog
+            // tick cannot bring back a hidden taskbar child.
+            if (_embedded) DetachFromTaskbar("hidden");
+            if (!_settings.Get("island.visible", true)) OnHoverExit();
             AppWindow.Hide();
         }
     }
@@ -1285,6 +1289,20 @@ public sealed partial class IslandWindow
         }
 
         if (!key.StartsWith("island.", StringComparison.Ordinal)) return;
+
+        if (key is "island.fitQueueContent" or QueueLayoutPolicy.HeightLimitKey)
+        {
+            void RefreshQueueHeight()
+            {
+                if (_dropping || !_expanded) return;
+                EnsureCanvas();
+                _currentTotalSize = ComputeTotalSize(true);
+                BuildQueue();
+            }
+            if (DispatcherQueue.HasThreadAccess) RefreshQueueHeight();
+            else DispatcherQueue.TryEnqueue(RefreshQueueHeight);
+            return;
+        }
 
         // 岛体规则：重新解析并按新规则立刻裁决一次（不重排窗口，规则改的是形态不是几何）
         if (key is IslandRules.SettingKey or IslandRules.EnabledKey)

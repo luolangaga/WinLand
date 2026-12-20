@@ -90,6 +90,10 @@ internal static class CommandLine
                     if (i + 1 < args.Length && !IsSwitch(args[i + 1])) request.Page = args[++i];
                     break;
 
+                case "--hide":
+                    request.Kind = CommandKind.Hide;
+                    break;
+
                 case "--show":
                     if (request.Kind == CommandKind.None) request.Kind = CommandKind.Show;
                     break;
@@ -164,6 +168,10 @@ internal static class CommandLine
                 case "settings":
                     request.Kind = CommandKind.Settings;
                     request.Page = Get(query, "page");
+                    break;
+
+                case "hide":
+                    request.Kind = CommandKind.Hide;
                     break;
 
                 case "show":
@@ -254,6 +262,7 @@ internal static class CommandLine
         "  --settings [页面]              打开设置（页面 id：general / plugins / about）",
         "  --quiet [分钟]                 静默一段时间，默认 30",
         "  --unquiet                      结束静默",
+        "  --hide                         隐藏灵动岛，可从托盘恢复",
         "  --show                         显示灵动岛",
         "",
         "也可以用 URI：",
@@ -271,6 +280,7 @@ internal enum CommandKind
     Quiet,
     Unquiet,
     Help,
+    Hide,
 }
 
 /// <summary>一次自动化请求（命令行的解析结果，也会被序列化后跨进程传递）。</summary>

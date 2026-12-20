@@ -89,7 +89,7 @@ public sealed partial class IslandWindow
     }
 
     /// <summary>
-    /// 队列卡片统一高度：所有活动的最高声明高度，上限 180 DIP，并按目标屏剩余空间收紧。
+    /// 队列卡片统一高度：所有活动的最高声明高度，默认上限 240 DIP，并按目标屏剩余空间收紧。
     /// 翻页仍使用同一个高度；超过槽位的内容在卡内滚动，不把整列撑出屏幕。
     /// </summary>
     private double QueueCardHeight()
@@ -104,7 +104,9 @@ public sealed partial class IslandWindow
         double offset = Math.Max(0, _settings.Get(_bottomAnchored ? BottomOffsetKey : TopOffsetKey, DefaultOffset));
         double available = (work.Bottom - work.Top) / Scale - 2 * Pad - offset;
         return QueueLayoutPolicy.CardHeight(height, available, ExpandedMainSize().Height,
-            QueueSource().Count, QueueVisibleCards, QueueSpacing, QueueCardGap, QueuePagerSize);
+            QueueSource().Count, QueueVisibleCards, QueueSpacing, QueueCardGap, QueuePagerSize,
+            _settings.Get("island.fitQueueContent", false),
+            _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit));
     }
 
     /// <summary>

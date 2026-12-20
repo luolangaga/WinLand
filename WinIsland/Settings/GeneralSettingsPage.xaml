@@ -199,6 +199,49 @@
                         Toggled="ActivityCountToggle_Toggled"
                         VerticalAlignment="Center" />
                 </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="队列卡片高度上限" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="默认 240 DIP，修改数值会自动启用上限。实际高度受屏幕空间限制" />
+                    </StackPanel>
+                    <NumberBox
+                        x:Name="QueueHeightBox"
+                        Grid.Column="1"
+                        Width="156"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="队列卡片高度上限（DIP）"
+                        AutomationProperties.AutomationId="QueueHeightBox"
+                        SmallChange="10"
+                        LargeChange="50"
+                        SpinButtonPlacementMode="Inline"
+                        ValueChanged="QueueHeightBox_ValueChanged" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="不限制队列卡片高度" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="按内容高度显示，超出屏幕可用空间时仍可在卡片内滚动" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="FitQueueToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="FitQueueToggle"
+                        AutomationProperties.Name="不限制队列卡片高度"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="FitQueueToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
             </StackPanel>
         </Border>
 

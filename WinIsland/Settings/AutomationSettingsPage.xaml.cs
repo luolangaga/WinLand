@@ -32,6 +32,7 @@ public sealed partial class AutomationSettingsPage : UserControl
     private void Load()
     {
         ToggleHotkeys.IsOn = _settings.Get("island.hotkeys", true);
+        RestoreBox.Text = _settings.Get("island.hotkey.restore", "");
         ToggleBox.Text = _settings.Get("island.hotkey.toggle", GlobalHotkeys.DefaultFor(GlobalHotkeys.ToggleIslandAction));
         PlayPauseBox.Text = _settings.Get("island.hotkey.playpause", GlobalHotkeys.DefaultFor(GlobalHotkeys.PlayPauseAction));
         QuietBox.Text = _settings.Get("island.hotkey.quiet", GlobalHotkeys.DefaultFor(GlobalHotkeys.QuietAction));
@@ -70,11 +71,13 @@ public sealed partial class AutomationSettingsPage : UserControl
         if (sender is not TextBox box) return;
 
         string action = ReferenceEquals(box, ToggleBox) ? GlobalHotkeys.ToggleIslandAction
+                      : ReferenceEquals(box, RestoreBox) ? GlobalHotkeys.RestoreAction
                       : ReferenceEquals(box, PlayPauseBox) ? GlobalHotkeys.PlayPauseAction
                       : GlobalHotkeys.QuietAction;
 
         string text = box.Text.Trim();
-        bool valid = string.IsNullOrEmpty(text) || GlobalHotkeys.TryParse(text, out _, out _);
+        bool valid = string.IsNullOrEmpty(text) || (GlobalHotkeys.TryParse(text, out uint mods, out _)
+            && (action != GlobalHotkeys.RestoreAction || mods != 0));
         box.BorderBrush = valid ? null : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.OrangeRed);
 
         if (!valid)

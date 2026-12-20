@@ -61,6 +61,10 @@ public sealed partial class GeneralSettingsPage : UserControl
 
         VisibleToggle.IsOn = _settings.Get("island.visible", true);
         HideIdleToggle.IsOn = _settings.Get("island.hideWhenIdle", false);
+        QueueHeightBox.Minimum = QueueLayoutPolicy.MinHeightLimit;
+        QueueHeightBox.Maximum = QueueLayoutPolicy.MaxHeightLimit;
+        QueueHeightBox.Value = _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit);
+        FitQueueToggle.IsOn = _settings.Get("island.fitQueueContent", false);
         ActivityCountToggle.IsOn = _settings.Get("island.showActivityCount", true);
         DropToggle.IsOn = _settings.Get("island.dropEnabled", true);
         var dock = _settings.Get(BottomDockKey, "overlay");
@@ -160,6 +164,12 @@ public sealed partial class GeneralSettingsPage : UserControl
         // 设置页开着时插/拔显示器：卡片列表要跟着变，否则用户会看到一块已经不存在的屏
         DisplayResolver.DisplaysInvalidated += OnDisplaysInvalidated;
         Unloaded += (_, _) => DisplayResolver.DisplaysInvalidated -= OnDisplaysInvalidated;
+        Loaded += (_, _) =>
+        {
+            _settings.Changed += SyncVisibilityToggle;
+            SyncVisibilityToggle("island.visible");
+        };
+        Unloaded += (_, _) => _settings.Changed -= SyncVisibilityToggle;
     }
 
     private void OnDisplaysInvalidated()
@@ -397,6 +407,20 @@ public sealed partial class GeneralSettingsPage : UserControl
         _loading = wasLoading;
     }
 
+    private void SyncVisibilityToggle(string key)
+    {
+        if (key != "island.visible") return;
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => SyncVisibilityToggle(key));
+            return;
+        }
+        bool loading = _loading;
+        _loading = true;
+        try { VisibleToggle.IsOn = _settings.Get(key, true); }
+        finally { _loading = loading; }
+    }
+
     private void VisibleToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -439,6 +463,27 @@ public sealed partial class GeneralSettingsPage : UserControl
         if (_loading) return;
         if (double.IsNaN(args.NewValue)) return;
         _settings.Set("island.taskbarSlotWidth", (int)args.NewValue);
+    }
+
+    private void QueueHeightBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading) return;
+        int limit = double.IsFinite(args.NewValue)
+            ? (int)Math.Round(Math.Clamp(args.NewValue, sender.Minimum, sender.Maximum))
+            : QueueLayoutPolicy.DefaultHeightLimit;
+        if (sender.Value != limit)
+        {
+            sender.Value = limit;
+            return;
+        }
+        _settings.Set(QueueLayoutPolicy.HeightLimitKey, limit);
+        FitQueueToggle.IsOn = false;
+    }
+
+    private void FitQueueToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Set("island.fitQueueContent", FitQueueToggle.IsOn);
     }
 
     private void ActivityCountToggle_Toggled(object sender, RoutedEventArgs e)

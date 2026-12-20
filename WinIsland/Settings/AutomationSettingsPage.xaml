@@ -55,6 +55,16 @@
                 </StackPanel>
 
                 <StackPanel Spacing="6">
+                    <TextBlock Text="唤回手动隐藏的灵动岛（仅隐藏时生效）" />
+                    <TextBox
+                        x:Name="RestoreBox"
+                        AutomationProperties.AutomationId="HotkeyRestoreBox"
+                        AutomationProperties.Name="唤回快捷键"
+                        PlaceholderText="例如 Ctrl+Shift+W，留空关闭"
+                        TextChanged="HotkeyBox_TextChanged" />
+                </StackPanel>
+
+                <StackPanel Spacing="6">
                     <TextBlock Text="播放 / 暂停当前媒体" />
                     <TextBox
                         x:Name="PlayPauseBox"
@@ -97,7 +107,7 @@
                     FontFamily="Cascadia Mono, Consolas"
                     FontSize="12"
                     IsTextSelectionEnabled="True"
-                    Text="WinIsland.exe --notify &quot;构建完成&quot; &quot;耗时 1m20s&quot;&#x0a;WinIsland.exe --notify &quot;下载完成&quot; --glyph E896 --accent #22C55E --duration 6&#x0a;WinIsland.exe --settings plugins&#x0a;WinIsland.exe --quiet 30&#x0a;WinIsland.exe --unquiet"
+                    Text="WinIsland.exe --notify &quot;构建完成&quot; &quot;耗时 1m20s&quot;&#x0a;WinIsland.exe --notify &quot;下载完成&quot; --glyph E896 --accent #22C55E --duration 6&#x0a;WinIsland.exe --settings plugins&#x0a;WinIsland.exe --quiet 30&#x0a;WinIsland.exe --unquiet&#x0a;WinIsland.exe --hide&#x0a;WinIsland.exe --show"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"

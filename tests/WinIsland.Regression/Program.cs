@@ -169,8 +169,18 @@ try
     });
     await Check("Tall hidden plugins cannot inflate queue or push its pager off screen", () => {
         var height = QueueLayoutPolicy.CardHeight(355, 760, 104, 8, 3, 8, 6, 28);
-        Require(height == 180, "Tall notification inflated all queue slots");
+        Require(QueueLayoutPolicy.CardHeight(355, 760, 104, 1, 3, 8, 6, 28) == 240, "Wrong default limit");
+        Require(QueueLayoutPolicy.CardHeight(355, 760, 104, 1, 3, 8, 6, 28, heightLimit: 310) == 310,
+            "Custom limit ignored");
+        Require(QueueLayoutPolicy.CardHeight(355, 760, 104, 8, 3, 8, 6, 28, heightLimit: 150) == 150,
+            "Lower limit ignored");
+        Require(height > 180 && height < 240, "Viewport should take precedence over the default cap");
         Require(QueueLayoutPolicy.TotalHeight(104, 8, 3, height, 8, 6, 28) <= 760, "Pager outside viewport");
+        Require(QueueLayoutPolicy.CardHeight(355, 760, 104, 1, 3, 8, 6, 28, fitContent: true) == 355,
+            "Single tall plugin was capped despite sufficient space");
+        var fitted = QueueLayoutPolicy.CardHeight(355, 760, 104, 8, 3, 8, 6, 28, fitContent: true);
+        Require(fitted > 180 && QueueLayoutPolicy.TotalHeight(104, 8, 3, fitted, 8, 6, 28) <= 760,
+            "Fit mode should use available space without clipping the pager");
         var small = QueueLayoutPolicy.CardHeight(355, 440, 104, 8, 3, 8, 6, 28);
         Require(QueueLayoutPolicy.TotalHeight(104, 8, 3, small, 8, 6, 28) <= 440, "Small display overflow");
         Require(QueueLayoutPolicy.CardHeight(140, 760, 104, 8, 3, 8, 6, 28) == 140, "Normal plugin grew");
@@ -313,6 +323,12 @@ try
         Require(uri!.Title == "构建完成" && uri.Text == "1m20s", "URI escaping broken");
 
         Require(CommandLine.Parse(new[] { "winisland://settings?page=plugins" })?.Page == "plugins", "Settings page lost");
+        foreach (var input in new[] { "--hide", "winisland://hide" })
+        {
+            var hide = CommandLine.Parse(new[] { input });
+            Require(hide != null && CommandLine.Deserialize(CommandLine.Serialize(hide))?.Kind == CommandKind.Hide,
+                "Hide command lost during single-instance forwarding");
+        }
         Require(CommandLine.Parse(new[] { "--quiet", "45" })?.QuietMinutes == 45, "Quiet minutes lost");
         Require(CommandLine.Parse(new[] { "--quiet" })?.QuietMinutes == 30, "Default quiet minutes wrong");
         Require(CommandLine.Parse(Array.Empty<string>()) == null, "Plain start treated as a command");

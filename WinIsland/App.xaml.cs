@@ -125,6 +125,7 @@ public partial class App : Application
             // 全局快捷键：岛本身只响应鼠标，没有键盘入口。注册失败（被占用）只记日志。
             _hotkeys = new GlobalHotkeys(_island.Handle, _logs.Host, OnHotkey);
             _hotkeys.Apply(_settings);
+            _settings.Changed += OnVisibilitySettingChanged;
 
             _island.ShowIsland();
 
@@ -265,6 +266,10 @@ public partial class App : Application
     {
         switch (action)
         {
+            case GlobalHotkeys.RestoreAction:
+                _settings.Set("island.visible", true);
+                break;
+
             case GlobalHotkeys.ToggleIslandAction:
                 _island.ToggleExpandedFromKeyboard();
                 break;
@@ -328,6 +333,10 @@ public partial class App : Application
 
             case CommandKind.Settings:
                 OpenSettingsWindow(request.Page);
+                break;
+
+            case CommandKind.Hide:
+                _settings.Set("island.visible", false);
                 break;
 
             case CommandKind.Show:
@@ -467,6 +476,17 @@ public partial class App : Application
         }
     }
 
+    private void OnVisibilitySettingChanged(string key)
+    {
+        if (key != "island.visible") return;
+        void RefreshRestoreKey()
+        {
+            if (!_exiting) _hotkeys?.ApplyRestoreKey(_settings);
+        }
+        if (_island.DispatcherQueue.HasThreadAccess) RefreshRestoreKey();
+        else _island.DispatcherQueue.TryEnqueue(RefreshRestoreKey);
+    }
+
     private async void ExitApp()
     {
         if (_exiting) return;
@@ -475,6 +495,7 @@ public partial class App : Application
         try
         {
             _tray?.Dispose();
+            _settings.Changed -= OnVisibilitySettingChanged;
             _hotkeys?.Dispose();
             _taskbarSlot?.Dispose();
             await _plugins.ShutdownAllAsync();

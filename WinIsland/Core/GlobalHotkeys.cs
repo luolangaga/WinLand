@@ -17,6 +17,7 @@ internal sealed class GlobalHotkeys : IDisposable
     /// <summary>动作 id（也是设置键的后缀：<c>island.hotkey.&lt;action&gt;</c>）。</summary>
     public const string ToggleIslandAction = "toggle";
     public const string PlayPauseAction = "playpause";
+    public const string RestoreAction = "restore";
     public const string QuietAction = "quiet";
 
     private const int BaseHotKeyId = 0x5760;
@@ -79,8 +80,24 @@ internal sealed class GlobalHotkeys : IDisposable
             }
         }
 
+        ApplyRestoreKey(settings);
+
         // 子类化只装一次；没有热键时也保留（下次改键直接生效，不必重装）
         SetWindowSubclass(_hwnd, Proc, SubclassId, 0);
+    }
+
+    // Only reserve the restore shortcut while the user has explicitly hidden the island.
+    public void ApplyRestoreKey(ISettingsStore settings)
+    {
+        const int id = BaseHotKeyId + 15;
+        if (_actions.Remove(id)) UnregisterHotKey(_hwnd, id);
+        if (!settings.Get("island.hotkeys", true) || settings.Get("island.visible", true)) return;
+        string text = settings.Get("island.hotkey.restore", "");
+        if (!TryParse(text, out uint modifiers, out uint vk) || modifiers == 0) return;
+        if (RegisterHotKey(_hwnd, id, modifiers | MOD_NOREPEAT, vk))
+            _actions[id] = RestoreAction;
+        else
+            _log.Warn($"唤回快捷键「{text}」注册失败，可通过托盘菜单恢复灵动岛。");
     }
 
     public static string DefaultFor(string action) => action switch
@@ -94,6 +111,7 @@ internal sealed class GlobalHotkeys : IDisposable
     /// <summary>设置页展示用的中文说明。</summary>
     public static string DescribeAction(string action) => action switch
     {
+        RestoreAction => "唤回已隐藏的灵动岛",
         ToggleIslandAction => "展开 / 收起灵动岛",
         PlayPauseAction => "播放 / 暂停当前媒体",
         QuietAction => "切换勿扰（静默 30 分钟）",
