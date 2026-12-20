@@ -71,7 +71,7 @@ public sealed partial class IslandWindow
         if (!middle && !(altDown && point.Properties.IsLeftButtonPressed)) return false;
 
         Win32.GetCursorPos(out var cursor);
-        var origin = AppWindow.Position;
+        var origin = ScreenOrigin;
         _dragOriginCursor = cursor;
         _dragGrab = new Win32.POINT { X = cursor.X - origin.X, Y = cursor.Y - origin.Y };
         _dragArmed = true;
@@ -101,6 +101,9 @@ public sealed partial class IslandWindow
     private void BeginDragSession()
     {
         _dragging = true;
+
+        // 真嵌入态先脱离任务栏：拖拽要把岛摆到任意屏幕位置（含手动落点），子窗口做不到
+        if (_embedded) DetachFromTaskbar("drag");
 
         // 展开态先收起来：拖着一大摞卡片走既难瞄也遮住落点；顺带把 _currentIsland 立刻定到
         // 小岛静止尺寸，后面所有落点计算都用它（拖拽全程不再变）。
@@ -190,7 +193,7 @@ public sealed partial class IslandWindow
         // 收起动画还没跑完就会按中间值落盘，松手瞬间岛跳一下。
         var body = DragBodySize;
         double s = Scale;
-        var origin = AppWindow.Position;
+        var origin = ScreenOrigin;
         int islandLeft = origin.X + (int)Math.Round(IslandLeftInWindow(s, body.Width));
         int islandTop = origin.Y + (int)Math.Round(IslandTopInWindow(_bottomAnchored, s, body.Height));
         var display = DragTargetDisplay(cursor);

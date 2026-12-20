@@ -17,6 +17,7 @@ internal static class TaskbarLayout
     private const int TreeScopeDescendants = 4;
 
     /// <summary>UIA_BoundingRectanglePropertyId：返回 [left, top, width, height]（double）。</summary>
+    private const int ProcessIdPropertyId = 30002;
     private const int BoundingRectanglePropertyId = 30001;
 
     /// <summary>UIA_IsOffscreenPropertyId。</summary>
@@ -111,10 +112,19 @@ internal static class TaskbarLayout
                 int verticalOverlap = Math.Min(rect.Y + rect.Height, strip.Y + strip.Height) - Math.Max(rect.Y, strip.Y);
                 if (verticalOverlap * 2 < strip.Height) continue;
 
+                // An embedded island is itself a UIA descendant of Shell_TrayWnd.
+                if (element.GetCurrentPropertyValue(ProcessIdPropertyId, out var pid) == 0
+                    && pid is int processId && processId == Environment.ProcessId) continue;
+                if (rect.X >= strip.X + strip.Width || rect.X + rect.Width <= strip.X) continue;
                 rects.Add(rect);
             }
 
             // 合并成占用段，再对条带取补集
+            if (rects.Count == 0)
+            {
+                LastError = "任务栏尚未返回可见控件";
+                return [];
+            }
             rects.Sort((a, b) => a.X.CompareTo(b.X));
             var free = new List<RectInt32>();
             var occupied = new List<string>();

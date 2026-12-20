@@ -206,6 +206,8 @@ public sealed partial class IslandWindow
         if (!_settings.Get(DropEnabledKey, true)) return;
 
         _dropping = true;
+        // 投放面板（460×104）比任务栏条带高：真嵌入态先脱离回覆盖窗（屏幕位置不变，OLE 拖放命中不受影响）
+        if (_embedded) DetachFromTaskbar("fileDrop");
         _dropSessionId++;
         _dropArmedIndex = -1;
         _dropPayload = DropPayload.Unknown;

@@ -187,7 +187,8 @@ internal sealed class IslandBackdrop : IDisposable
             var size = new Vector2(Math.Max(1, width), Math.Max(1, height));
             if (_size == size && _bounds.SequenceEqual(bounds)) return;
             _size = size;
-            _bounds = bounds.ToArray();
+            if (_bounds.Length != bounds.Count) Array.Resize(ref _bounds, bounds.Count);
+            for (int i = 0; i < bounds.Count; i++) _bounds[i] = bounds[i];
             // Do not re-rasterize an offscreen visual surface on every layout frame.
             // The native contour clips stable material while geometry is moving.
             if (_settle?.IsRunning == true || !GeometryMoving) PaintClip();

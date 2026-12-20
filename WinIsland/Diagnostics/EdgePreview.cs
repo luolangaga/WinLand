@@ -52,12 +52,12 @@ public sealed partial class IslandWindow
                         await Task.Delay(410);
                     }
                     else await Task.Delay(expanded ? 560 : 320);
-                    // Dependent XAML animations can finish after their nominal wall
+                    // Layout transitions can finish after their nominal wall
                     // time on a busy desktop. Wait for completion within a bound.
-                    for (int wait = 0; _sizeStoryboard != null && wait < 30; wait++)
+                    for (int wait = 0; _sizing && wait < 30; wait++)
                         await Task.Delay(50);
                     UpdateHitRegion(force: true);
-                    if (_sizeStoryboard != null || _expanded != expanded)
+                    if (_sizing || _expanded != expanded)
                         throw new InvalidOperationException("Size transition did not settle.");
                     if (Math.Abs(IslandRoot.CornerRadius.TopLeft - _radiusTarget) > .01)
                         throw new InvalidOperationException("Contour did not reach its target.");
@@ -76,7 +76,7 @@ public sealed partial class IslandWindow
                 await Task.Delay(80);
             }
             await Task.Delay(350);
-            if (_expanded || _sizeStoryboard != null
+            if (_expanded || _sizing
                 || Math.Abs(IslandRoot.ActualHeight - _currentIsland.Height) > 1)
                 throw new InvalidOperationException("Rapid reversal left an unfinished transition.");
         }

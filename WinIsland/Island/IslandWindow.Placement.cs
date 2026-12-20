@@ -61,10 +61,10 @@ public sealed partial class IslandWindow
         double islandWidth = IslandRoot.ActualWidth > 0 ? IslandRoot.ActualWidth : _currentIsland.Width;
         double islandHeight = IslandRoot.ActualHeight > 0 ? IslandRoot.ActualHeight : _currentIsland.Height;
         _slideOriginIslandTop = animate
-            ? AppWindow.Position.Y + IslandTopInWindow(_bottomAnchored, Scale, islandHeight)
+            ? ScreenOrigin.Y + IslandTopInWindow(_bottomAnchored, Scale, islandHeight)
             : null;
         _slideOriginIslandLeft = animate
-            ? AppWindow.Position.X + IslandLeftInWindow(Scale, islandWidth)
+            ? ScreenOrigin.X + IslandLeftInWindow(Scale, islandWidth)
             : null;
 
         _bottomAnchored = bottom;
@@ -110,6 +110,11 @@ public sealed partial class IslandWindow
         {
             RefreshFreeBands();                 // 顶部模式不需要空闲段（清空，落点回到屏幕居中）
         }
+
+        // 位置模式变了：重估材质抑制（嵌入态关窗级材质），并按新方向裁决嵌入/脱离
+        ApplyStyle();
+        var outer = _bottomAnchored ? OuterOf(ResolveDisplay()) : default;
+        SyncEmbedding(outer, _bottomAnchored ? Win32.GetTaskbarStripFor(outer) : null);
     }
 
     /// <summary>
@@ -205,6 +210,7 @@ public sealed partial class IslandWindow
         {
             _freeBands = Array.Empty<Windows.Graphics.RectInt32>();
             _freeBandsDirty = false;
+            _taskbarLayout = null;
             return;
         }
 
@@ -216,21 +222,43 @@ public sealed partial class IslandWindow
         if (Win32.GetTaskbarStripFor(outer) is not { Visible: true } tray || tray.Docked.Bottom < outer.Bottom - Win32.SliverPx)
             return;
 
-        var hwnd = Win32.GetTaskbarWindow(outer);
+        var hwnd = tray.Handle;
         if (hwnd == nint.Zero) return;
 
         var strip = ToRectInt32(tray.Docked);
+        var source = (hwnd, strip, tray.TrayLeft);
+        TrackTaskbar(source);
+        var dispatcher = DispatcherQueue;
         _freeBandsInFlight = true;
         _ = Task.Run(() =>
         {
             var bands = TaskbarLayout.GetFreeBands(hwnd, strip);
-            DispatcherQueue.TryEnqueue(() => OnFreeBandsReady(bands));
+            dispatcher.TryEnqueue(() =>
+            {
+                _freeBandsInFlight = false;
+                if (_windowClosed || !_bottomAnchored || _taskbarLayout != source) return;
+                var display = OuterOf(ResolveDisplay());
+                if (Win32.GetTaskbarStripFor(display) is not { Visible: true } current || current.Handle != hwnd ||
+                    ToRectInt32(current.Docked) != strip || current.TrayLeft != tray.TrayLeft) return;
+
+                _taskbarRecovery.Probed(Environment.TickCount64, bands.Length > 0);
+                if (bands.Length == 0 && TaskbarLayout.LastError != null && _freeBands.Length > 0) return;
+                OnFreeBandsReady(bands);
+            });
         });
+    }
+
+    private bool TrackTaskbar((nint Handle, Windows.Graphics.RectInt32 Strip, int TrayLeft)? next)
+    {
+        if (_taskbarLayout == next) return false;
+        _taskbarLayout = next;
+        _freeBands = [];
+        _taskbarRecovery.Restart(Environment.TickCount64);
+        return true;
     }
 
     private void OnFreeBandsReady(Windows.Graphics.RectInt32[] bands)
     {
-        _freeBandsInFlight = false;
         bool changed = !bands.SequenceEqual(_freeBands);
         _freeBands = bands;
 
@@ -253,7 +281,7 @@ public sealed partial class IslandWindow
 
         if (!changed) return;
 
-        if (_expanded || IsDragging)
+        if (_expanded || IsDragging || _dropping || _sizing || _sliding)
         {
             // 展开中/拖拽中不移动窗口（会打断动画、也会让岛在光标下乱跳）：收起/松手后再落位
             _freeBandsDirty = true;
@@ -301,13 +329,16 @@ public sealed partial class IslandWindow
     }
 
     /// <summary>
-    /// 定位用的岛体宽度（逻辑像素）：取「当前实际宽度」与「当前内容会占的宽度」中的较大者。
+    /// 底部紧凑态按常驻目标宽度定位，其余状态兼顾实际宽度与内容目标宽度。
     /// 不能只用 ActualWidth —— 内容刚 SetLive 时宽度动画还没跑，ActualWidth 仍是空闲态宽度，
     /// 落点会按错的宽度算；而动画结束后窗口不会再移动（动画期间绝不移动窗口），于是就停在错的位置。
     /// 这里只用于算落点，尺寸本身由 <see cref="CompactSizeOf"/> 与插件声明决定。
     /// </summary>
     private double PlacementWidth()
     {
+        // A startup notification can still be wider than the compact target.
+        if (_bottomAnchored && !_expanded && !_dropping && _tempContent == null)
+            return RestingIslandSize.Width;
         double width = IslandRoot.ActualWidth > 0 ? IslandRoot.ActualWidth : _currentIsland.Width;
         // 落点用静止态（收起 = 小岛常驻那张）的宽度
         if (CompactLive is { } live) width = Math.Max(width, CompactSizeOf(live).Width);
@@ -338,7 +369,27 @@ public sealed partial class IslandWindow
                 };
             }
 
-            return band.X + (band.Width - occupiedPx) / 2.0 + leadingPx;
+            // 对齐侧的空闲段装不下岛：先找别的真装得下的段（最宽优先）—— 宁可变对齐也不压住
+            // explorer 自己的按钮/托盘。这正是「岛盖住时钟」的根因：旧实现装不下时段内居中、
+            // 两侧均摊溢出，靠右对齐时溢出全压在托盘/时钟上。
+            var fit = _freeBands.Where(b => b.Width >= occupiedPx).OrderByDescending(b => b.Width).FirstOrDefault();
+            if (fit.Width > 0)
+            {
+                double inset2 = badgePx > 0 ? Math.Min(EdgeInset * s, fit.Width - occupiedPx) : EdgeInset * s;
+                return _horizontal switch
+                {
+                    HorizontalLeft => fit.X + inset2,
+                    HorizontalRight => fit.X + fit.Width - inset2 - islandPx,
+                    _ => fit.X + (fit.Width - occupiedPx) / 2.0 + leadingPx,
+                };
+            }
+
+            // 没有任何段装得下（岛比所有空闲段都宽）：夹在条带内，右边缘绝不越过托盘左边界，
+            // 左边缘不越过条带左端 —— 至少保住时钟/托盘不被盖住。
+            double traySafeRight = trayLeft > 0 ? trayLeft - EdgeInset * s : strip.Right - EdgeInset * s;
+            double lo = strip.Left + EdgeInset * s;
+            double hi = Math.Max(lo, traySafeRight - islandPx);
+            return Math.Clamp(band.X + (band.Width - occupiedPx) / 2.0 + leadingPx, lo, hi);
         }
 
         double leftBound = strip.Left + EdgeInset * s;
@@ -385,9 +436,11 @@ public sealed partial class IslandWindow
                 strip = outer;
             }
 
-            _lastStripBottom = strip.Bottom;
+
         }
 
+        _placedCompactWidth = RestingIslandSize.Width;
+        _placedBadgeExtent = ActivityCountExtent;
         _stripCenterX = (strip.Left + strip.Right) / 2.0;
 
         double offset = _settings.Get(_bottomAnchored ? BottomOffsetKey : TopOffsetKey, DefaultOffset);
@@ -440,7 +493,7 @@ public sealed partial class IslandWindow
             }
         }
 
-        if ((_slideOriginIslandTop is not null || _slideOriginIslandLeft is not null) && !sizeChanged && !dragPlaced)
+        if ((_slideOriginIslandTop is not null || _slideOriginIslandLeft is not null) && !sizeChanged && !dragPlaced && !_embedded)
         {
             // 方向/水平对齐刚切换：先瞬移到「岛体屏幕位置不变」的起点（同一 UI 回合内完成，
             // 中间帧不可见），再缓动滑到终点。只移动窗口，尺寸不变。
@@ -449,10 +502,10 @@ public sealed partial class IslandWindow
 
             int fromX = _slideOriginIslandLeft is double islandLeft0
                 ? (int)Math.Round(islandLeft0 - IslandLeftInWindow(s, islandWidth))
-                : AppWindow.Position.X;
+                : ScreenOrigin.X;
             int fromY = _slideOriginIslandTop is double islandTop0
                 ? (int)Math.Round(islandTop0 - IslandTopInWindow(_bottomAnchored, s, islandHeight))
-                : AppWindow.Position.Y;
+                : ScreenOrigin.Y;
 
             _slideOriginIslandTop = null;
             _slideOriginIslandLeft = null;
@@ -463,7 +516,7 @@ public sealed partial class IslandWindow
             _slideOriginIslandTop = null;
             _slideOriginIslandLeft = null;
             StopPositionSlide();
-            AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, w, h));
+            MoveWindowPhysical(x, y, w, h);
 
             if (sizeChanged)
                 Win32.RemoveDwmBorder(_hwnd);
@@ -495,23 +548,24 @@ public sealed partial class IslandWindow
         _slideFromY = fromY;
         _slideToX = toX;
         _slideToY = toY;
-        _slideStartTick = Environment.TickCount64;
-        _positionSlide ??= CreateSlideTimer();
-        _positionSlide.Start();
+        _slideStartTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        _sliding = true;
+        CompositionTarget.Rendering += PositionSlideTick;
     }
 
-    private DispatcherQueueTimer CreateSlideTimer()
+    private void PositionSlideTick(object? sender, object args)
     {
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(16);
-        timer.IsRepeating = true;
-        timer.Tick += (_, _) => PositionSlideTick();
-        return timer;
-    }
+        if (!_sliding) return;
+        // 滑动途中被嵌入（看门狗裁决）：子窗口坐标换算不能走 AppWindow.Move，直接落到终点
+        if (_embedded)
+        {
+            StopPositionSlide();
+            MoveWindowPhysical(_slideToX, _slideToY, _windowPhysW, _windowPhysH);
+            UpdateHitRegion(force: true);
+            return;
+        }
 
-    private void PositionSlideTick()
-    {
-        double p = (Environment.TickCount64 - _slideStartTick) / (double)PositionSlideMs;
+        double p = System.Diagnostics.Stopwatch.GetElapsedTime(_slideStartTick).TotalMilliseconds / PositionSlideMs;
         if (p >= 1)
         {
             StopPositionSlide();
@@ -520,13 +574,18 @@ public sealed partial class IslandWindow
             return;
         }
 
-        double eased = 1 - Math.Pow(1 - p, 3);
+        double eased = MotionCurve.Ease(p);
         AppWindow.Move(new Windows.Graphics.PointInt32(
             _slideFromX + (int)Math.Round((_slideToX - _slideFromX) * eased),
             _slideFromY + (int)Math.Round((_slideToY - _slideFromY) * eased)));
     }
 
-    private void StopPositionSlide() => _positionSlide?.Stop();
+    private void StopPositionSlide()
+    {
+        if (!_sliding) return;
+        CompositionTarget.Rendering -= PositionSlideTick;
+        _sliding = false;
+    }
 
     // ---- 任务栏跟随（只在底部模式运行）----
 
@@ -536,7 +595,7 @@ public sealed partial class IslandWindow
     /// </summary>
     private Win32.RECT IslandScreenRect()
     {
-        var pos = AppWindow.Position;
+        var pos = ScreenOrigin;
         if (_hitRects.Count == 0)
         {
             double s = Scale;
@@ -600,10 +659,11 @@ public sealed partial class IslandWindow
         _freeBands = Array.Empty<Windows.Graphics.RectInt32>();
         _freeBandsDirty = false;
         _freeBandsAt = 0;
+        _taskbarLayout = null;
 
         // 展开中/拖拽中：收起/松手时 WatchdogTick 会因为 _freeBandsDirty 之外的路径不会自动补位，
         // 所以这里再挂一次待办，等结束后落位（复用空闲段那套「稍后应用」的机制）。
-        if (_expanded || IsDragging)
+        if (_expanded || IsDragging || _dropping || _sizing || _sliding)
         {
             _freeBandsDirty = true;
             return;
@@ -615,7 +675,12 @@ public sealed partial class IslandWindow
         // 第二拍：DPI 传播完后按正确缩放重算 —— 只在真的换了屏/换了 DPI 时才需要
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (!_shown || _expanded) return;
+            if (!_shown) return;
+            if (_expanded || _dropping || IsDragging || _sizing || _sliding)
+            {
+                _freeBandsDirty = true;
+                return;
+            }
             ApplyCanvasBounds();
             RefreshFreeBands(force: true);
         });
@@ -628,6 +693,12 @@ public sealed partial class IslandWindow
     private void WatchdogTick()
     {
         UpdateFullscreenState();
+        // 真嵌入裁决（兜底）：静止小岛嵌进任务栏，任何超出条带的状态脱离回覆盖窗。
+        // 各状态切换点也会同步调用它抢在动画前；这里保证最终一致。
+        var display = ResolveDisplay();
+        var outer = OuterOf(display);
+        var tray = _bottomAnchored ? Win32.GetTaskbarStripFor(outer) : null;
+        SyncEmbedding(outer, tray);
         HealTopmost();
 
         // 勿扰到期（或刚被打开）：可见性跟着变一次。只是比一个时间戳，不必另开定时器。
@@ -659,12 +730,10 @@ public sealed partial class IslandWindow
         // 锚定屏漂移自愈（两种位置模式都要）：热插拔事件在某些环境不广播（远程桌面、驱动更新、
         // 部分虚拟机），这里按外框定期核对一次，发现目标屏换了/尺寸变了就重新落位。
         // 只是比几个整数，成本可以忽略；展开中不移动窗口，留到收起后由 _freeBandsDirty 那条路径落位。
-        if (HealDisplayDrift()) return;
+        if (HealDisplayDrift(display)) return;
 
         if (!_bottomAnchored) return;
 
-        var outer = OuterOf(ResolveDisplay());
-        var tray = Win32.GetTaskbarStripFor(outer);
         // 只有「停靠在屏幕底部、但被收起」的任务栏才让岛跟着收起（自动隐藏/全屏）。
         // 停靠位置看 ABM_GETTASKBARPOS 的停靠矩形 —— 任务栏收起时它仍报告停靠位置；
         // 任务栏不在底部（Win10 风格顶部任务栏）或根本没有任务栏时，岛退回屏幕底边并保持显示。
@@ -680,20 +749,22 @@ public sealed partial class IslandWindow
         if (hidden) return;
 
         // 展开期间查到的新落点，等收起后再应用 —— 绝不在动画中移动窗口
-        if (_freeBandsDirty && !_expanded)
+        if (TrackTaskbar(tray is { Visible: true } visible && visible.Docked.Bottom >= outer.Bottom - Win32.SliverPx
+            ? (visible.Handle, ToRectInt32(visible.Docked), visible.TrayLeft) : null))
+            _freeBandsDirty = true;
+
+        if (_expanded || _dropping || _sizing || _sliding) return;
+        if (_taskbarLayout.HasValue && _taskbarRecovery.Due(Environment.TickCount64))
+            RefreshFreeBands(force: true);
+
+        if (_tempContent == null && (_placedCompactWidth != RestingIslandSize.Width || _placedBadgeExtent != ActivityCountExtent))
+            _freeBandsDirty = true;
+        if (_freeBandsDirty)
         {
             _freeBandsDirty = false;
             ApplyCanvasBounds();
-            return;
         }
-
-        // 只在条带真的变了才动窗口：4 次/秒的无谓 MoveAndResize 会白白惊动 DWM
-        if (tray is { } strip && _lastStripBottom != strip.Docked.Bottom)
-        {
-            _lastStripBottom = strip.Docked.Bottom;
-            RefreshFreeBands(force: true);      // 条带位置/分辨率变了，空闲段坐标要重新量
-            ApplyCanvasBounds();
-        }
+        else RepairEmbeddedBounds();
     }
 
     /// <summary>
@@ -701,13 +772,12 @@ public sealed partial class IslandWindow
     /// 而鼠标挪到了别的屏）就重新落位。返回 true 表示已经处理并重新定位，调用方本轮不必再动。
     /// 展开中不移动窗口（会打断动画），改为标记待应用，收起后由看门狗那条 <c>_freeBandsDirty</c> 路径落位。
     /// </summary>
-    private bool HealDisplayDrift()
+    private bool HealDisplayDrift(MonitorInfo current)
     {
         // 还没落过位（_windowPhysW 为 0）：_displayOuter 是初始值，此刻比对必然"漂移"。
         // 首次定位由 RefreshFromSettings / 构造流程负责，不归看门狗管。
         if (_windowPhysW <= 0 || _displayOuter.Width <= 0) return false;
 
-        var current = ResolveDisplay();
         if (current.X == _displayOuter.X && current.Y == _displayOuter.Y
             && current.Width == _displayOuter.Width && current.Height == _displayOuter.Height)
         {
@@ -717,8 +787,9 @@ public sealed partial class IslandWindow
         // 旧屏的空闲段在新屏上无效
         _freeBands = Array.Empty<Windows.Graphics.RectInt32>();
         _freeBandsAt = 0;
+        _taskbarLayout = null;
 
-        if (_expanded)
+        if (_expanded || _dropping || _sizing || _sliding)
         {
             _freeBandsDirty = true;
             return false;
@@ -737,6 +808,8 @@ public sealed partial class IslandWindow
     private void HealTopmost()
     {
         if (!_shown) return;
+        // 真嵌入态：岛是任务栏的子窗口，层叠由任务栏管，绝不能再按顶层窗口重升置顶
+        if (_embedded) return;
 
         if (Win32.EnsureTopmost(_hwnd, IslandScreenRect()) is not { } coverer) return;
 
@@ -759,6 +832,9 @@ public sealed partial class IslandWindow
         DismissTouchExpand();
     }
 
+    private List<ShapeRect> _pendingRects = new(QueueVisibleCards + 3);
+    private readonly List<(float X, float Y, float Width, float Height, float Radius)> _materialBounds = new(QueueVisibleCards + 3);
+
     /// <summary>
     /// 把岛屿的「真实布局形状」写入窗口形状（SetWindowRgn）：形状之外不绘制也不参与命中测试，
     /// 透明画布区域的点击/触摸因此会真正落到下层窗口（跨进程有效）。
@@ -775,17 +851,19 @@ public sealed partial class IslandWindow
 
         var s = Scale;
         if (_materialApplied)
-            _backdrop?.SetGeometryMoving(_sizeStoryboard != null);
+            _backdrop?.SetGeometryMoving(_sizing);
         bool movingMaterial = _materialApplied && _backdrop?.GeometryMoving == true;
         _mainSurface.SetMoving(movingMaterial);
         foreach (var surface in _queueSurfaces) surface.SetMoving(movingMaterial);
         double dpi = DpiScale;      // TransformToVisual 的结果已含栈的渲染缩放，只差 DPI
-        var rects = new List<ShapeRect>(QueueVisibleCards + 2);
-        var materialBounds = new List<(float X, float Y, float Width, float Height, float Radius)>();
-        void AddMaterialBounds(Border border)
+        var rects = _pendingRects;
+        rects.Clear();
+        var materialBounds = _materialBounds;
+        materialBounds.Clear();
+        void AddMaterialBounds(Border border, Rect? measured = null)
         {
-            if (!border.IsLoaded) return;
-            var box = border.TransformToVisual(RootGrid)
+            if (!_materialApplied || !border.IsLoaded) return;
+            var box = measured ?? border.TransformToVisual(RootGrid)
                 .TransformBounds(new Rect(0, 0, border.ActualWidth, border.ActualHeight));
             materialBounds.Add(((float)(box.X * dpi), (float)(box.Y * dpi),
                 (float)(box.Width * dpi), (float)(box.Height * dpi),
@@ -795,9 +873,13 @@ public sealed partial class IslandWindow
         // 主岛（空闲 / 活动 / 临时消息都走这里）：形状必须跟随岛体「当前渲染尺寸」。
         // 绝不能取动画目标尺寸 —— 目标比内容多出来的那一圈会落进形状里，
         // 由窗口表面填成不透明白色，切换瞬间就会闪白块。
-        rects.Add(GrowShape(MainIslandShapeRect(s), s));
-        AddMaterialBounds(IslandRoot);
-        if (UpdateActivityCountBadge(s) is { } badgeRect)
+        Rect? mainBox = IslandRoot.IsLoaded && IslandRoot.ActualWidth > 0 && IslandRoot.ActualHeight > 0
+            ? IslandRoot.TransformToVisual(RootGrid).TransformBounds(new Rect(0, 0, IslandRoot.ActualWidth, IslandRoot.ActualHeight))
+            : null;
+        var mainShape = MainIslandShapeRect(s, mainBox);
+        rects.Add(GrowShape(mainShape, s));
+        AddMaterialBounds(IslandRoot, mainBox);
+        if (UpdateActivityCountBadge(s, mainShape) is { } badgeRect)
         {
             rects.Add(GrowShape(badgeRect, s));
             AddMaterialBounds(ActivityCountBadge);
@@ -816,13 +898,14 @@ public sealed partial class IslandWindow
                 (int)Math.Round(box.X * dpi), (int)Math.Round(box.Y * dpi),
                 (int)Math.Round((box.X + box.Width) * dpi), (int)Math.Round((box.Y + box.Height) * dpi),
                 (int)Math.Round(card.CornerRadius.TopLeft * s)), s));
-            AddMaterialBounds(card);
+            AddMaterialBounds(card, box);
         }
 
         // Update even when integer input bounds haven't changed: the material follows
         // subpixel XAML geometry, including bottom anchoring and fractional DPI.
         if (_materialApplied) _backdrop?.UpdateClip(materialBounds, _windowPhysW, _windowPhysH);
         if (rects.Count == 0 || (!force && SameRects(_hitRects, rects))) return;
+        _pendingRects = _hitRects;
         _hitRects = rects;
 
         // 主机制：窗口形状 —— 跨进程、触控都生效的点击穿透
@@ -878,7 +961,7 @@ public sealed partial class IslandWindow
     {
         // Direct system material fills the moving native contour. Slack is restored
         // only once the antialiased material mask has caught up with settled layout.
-        if (_materialApplied && _backdrop?.GeometryMoving == true) return r;
+        if ((_materialApplied) && _backdrop?.GeometryMoving == true) return r;
         int slack = Math.Max(2, (int)Math.Ceiling(ShapeSlackDip * scale));
         return new ShapeRect(r.X1 - slack, r.Y1 - slack, r.X2 + slack, r.Y2 + slack, r.Radius + slack);
     }
@@ -891,13 +974,13 @@ public sealed partial class IslandWindow
     /// <see cref="MainIslandScreenRect"/> 共用同一份算法，保证窗口形状与聚光卡的落点永远一致。
     /// 只看 ActualWidth/ActualHeight（当前渲染尺寸），不看动画目标。
     /// </summary>
-    private ShapeRect MainIslandShapeRect(double scale)
+    private ShapeRect MainIslandShapeRect(double scale, Rect? measured = null)
     {
         double iw = IslandRoot.ActualWidth > 0 ? IslandRoot.ActualWidth : _currentIsland.Width;
         double ih = IslandRoot.ActualHeight > 0 ? IslandRoot.ActualHeight : _currentIsland.Height;
         if (IslandRoot.IsLoaded && IslandRoot.ActualWidth > 0 && IslandRoot.ActualHeight > 0)
         {
-            var box = IslandRoot.TransformToVisual(RootGrid).TransformBounds(new Rect(0, 0, iw, ih));
+            var box = measured ?? IslandRoot.TransformToVisual(RootGrid).TransformBounds(new Rect(0, 0, iw, ih));
             double dpi = DpiScale;
             return new ShapeRect((int)Math.Round(box.X * dpi), (int)Math.Round(box.Y * dpi),
                 (int)Math.Round(box.Right * dpi), (int)Math.Round(box.Bottom * dpi),
@@ -911,10 +994,17 @@ public sealed partial class IslandWindow
             (int)Math.Round(IslandRoot.CornerRadius.TopLeft * scale));
     }
 
-    #region 全屏应用：隐藏 / 小色条 / 照常
+    #region 全屏应用 / 岛体规则：隐藏 / 小色条 / 照常
 
     private bool _fullscreen;
     private bool _lastIdleEdgeHidden;
+    /// <summary>当前生效的岛体形态（规则优先，没有规则命中时沿用全屏/空闲设置）。</summary>
+    private RuleDisplayMode _overlayMode = RuleDisplayMode.Normal;
+    private IslandRuleDocument _ruleDocument = new();
+    private bool _rulesEnabled = true;
+    private IslandRule? _matchedRule;
+    /// <summary>规则生效期间临时钉住的「小岛常驻」插件（动态优先级，见 <see cref="CompactEntry"/>）。</summary>
+    private string? _rulePinnedOwner;
     /// <summary>strip 模式下鼠标靠近色条后，岛体临时现身。</summary>
     private bool _fsPeek;
     private long _fsPeekLastOverAt;
@@ -931,24 +1021,103 @@ public sealed partial class IslandWindow
         }
     }
 
-    /// <summary>全屏应用在前台、且设置要求避让时，岛体不显示（strip 模式下色条被靠近后临时现身除外）。</summary>
-    private bool IdleEdgeHidden => _settings.Get("island.idleEdgeHide", false) && ActiveLive == null && _tempContent == null && !_dropping;
+    /// <summary>岛上此刻有没有活动内容或临时消息（不含投放会话）。设置页的规则实时预览读它。</summary>
+    public bool LiveContentPresent => ActiveLive != null || _tempContent != null;
 
-    private bool FullscreenSuppressed => (_fullscreen && FullscreenMode != FullscreenNormal || IdleEdgeHidden) && !_fsPeek;
+    /// <summary>岛上此刻有没有可显示的内容（活动 / 临时消息 / 正在投放）。</summary>
+    private bool HasLiveContent => LiveContentPresent || _dropping;
+
+    /// <summary>规则或设置要求避让时，岛体不显示（strip 模式下「靠近色条临时现身」除外）。</summary>
+    private bool OverlaySuppressed => _overlayMode != RuleDisplayMode.Normal && !_fsPeek;
 
     /// <summary>
-    /// 看门狗每拍调用：检测全屏、推进「靠近色条 → 岛体现身 → 离开后收回」，并同步色条窗口。
-    /// 只在状态变化时才动窗口；检测本身是几次 Win32 查询，120ms 一次的成本可以忽略。
+    /// 从设置里重新读规则。解析失败时保留上一份好规则并把错误写进日志 ——
+    /// 绝不带着半套规则运行（源码编辑器里改错一个逗号不该让岛体行为变得不可预测）。
+    /// </summary>
+    private void ReloadRules()
+    {
+        var (document, error) = IslandRules.Parse(_settings.Get<string?>(IslandRules.SettingKey, null));
+        if (error != null)
+        {
+            _log.Warn($"岛体规则未生效：{error}");
+        }
+        else
+        {
+            _ruleDocument = document;
+        }
+
+        _rulesEnabled = _settings.Get(IslandRules.EnabledKey, true);
+        if (IslandRules.UsesMedia(_ruleDocument.Rules))
+            MediaPresence.Shared.Log ??= message => _log.Warn(message);
+    }
+
+    /// <summary>规则匹配用的环境快照：前台应用 + 全屏 + 媒体 + 岛上有没有内容。</summary>
+    private RuleContext BuildRuleContext(bool fullscreen)
+    {
+        var app = Win32.GetForegroundApp();
+        bool playing = false;
+        if (IslandRules.UsesMedia(_ruleDocument.Rules))
+        {
+            MediaPresence.Shared.Tick();
+            playing = MediaPresence.Shared.IsPlaying;
+        }
+
+        return new RuleContext(
+            app?.Name,
+            app?.Path,
+            app?.Title,
+            app?.ClassName,
+            fullscreen,
+            app?.Maximized ?? false,
+            playing,
+            HasLiveContent,
+            DateTime.Now);
+    }
+
+    /// <summary>
+    /// 看门狗每拍调用：求值规则、检测全屏、推进「靠近色条 → 岛体现身 → 离开后收回」，并同步色条窗口。
+    /// 只在状态变化时才动窗口；检测本身是几次 Win32 查询 + 一次规则匹配，120ms 一次的成本可以忽略。
     /// </summary>
     private void UpdateFullscreenState(bool force = false)
     {
-        string mode = FullscreenMode;
-        bool fs = mode != FullscreenNormal && Win32.IsFullscreenForeground(OuterOf(ResolveDisplay()));
-        bool changed = fs != _fullscreen || IdleEdgeHidden != _lastIdleEdgeHidden;
-        _lastIdleEdgeHidden = IdleEdgeHidden;
-        _fullscreen = fs;
+        string fullscreenSetting = FullscreenMode;
+        bool idleEdgeHide = _settings.Get("island.idleEdgeHide", false);
+        bool idleEdge = idleEdgeHide && !HasLiveContent;
+        bool hasRules = _rulesEnabled && _ruleDocument.Rules.Count > 0;
 
-        if (!(fs && mode == FullscreenStrip || IdleEdgeHidden))
+        // 没有规则、也没开全屏避让/空闲贴边时，连前台查询都可以省掉（看门狗 120ms 一拍）
+        bool needFullscreen = hasRules || fullscreenSetting != FullscreenNormal || idleEdgeHide;
+        bool fullscreen = needFullscreen && Win32.IsFullscreenForeground(OuterOf(ResolveDisplay()));
+
+        var context = hasRules ? BuildRuleContext(fullscreen) : default;
+        var matched = hasRules ? IslandRules.Match(_ruleDocument.Rules, context) : null;
+        var mode = matched?.Then.Mode
+                   ?? IslandRules.BaseMode(fullscreen, fullscreenSetting, idleEdgeHide, HasLiveContent);
+
+        bool changed = fullscreen != _fullscreen || idleEdge != _lastIdleEdgeHidden || mode != _overlayMode;
+
+        if (!string.Equals(matched?.Id, _matchedRule?.Id, StringComparison.Ordinal))
+        {
+            _log.Info(matched != null
+                ? $"岛体规则「{matched.Name}」生效：{IslandRules.DescribeMode(mode)}"
+                : $"没有岛体规则命中，按默认策略：{IslandRules.DescribeMode(mode)}");
+        }
+
+        _fullscreen = fullscreen;
+        _lastIdleEdgeHidden = idleEdge;
+        _overlayMode = mode;
+        _matchedRule = matched;
+
+        // 规则临时常驻插件（「放歌时让音乐顶到 Clash 前面」这类动态优先级）：
+        // 收起态要立刻换内容；展开态的展示不受影响，等收起时 CompactEntry 自然取到新钉位。
+        string? pin = string.IsNullOrWhiteSpace(matched?.Then.PinPlugin) ? null : matched!.Then.PinPlugin;
+        if (!string.Equals(pin, _rulePinnedOwner, StringComparison.Ordinal))
+        {
+            _rulePinnedOwner = pin;
+            if (!_expanded) TransitionToLiveState();
+        }
+
+        if (mode != RuleDisplayMode.Strip)
         {
             if (_fsPeek) { _fsPeek = false; changed = true; }
         }
@@ -989,7 +1158,7 @@ public sealed partial class IslandWindow
         }
         else
         {
-            if (FullscreenSuppressed && _expanded)
+            if (OverlaySuppressed && _expanded)
             {
                 _hover = false;
                 _hoverGuard.Stop();
@@ -1035,7 +1204,7 @@ public sealed partial class IslandWindow
 
     private void SyncStrip()
     {
-        bool want = (_fullscreen && FullscreenMode == FullscreenStrip || IdleEdgeHidden) && !_fsPeek && !_spotlightOccluded;
+        bool want = _overlayMode == RuleDisplayMode.Strip && !_fsPeek && !_spotlightOccluded;
         if (!want)
         {
             _strip?.HideStrip();
@@ -1058,7 +1227,7 @@ public sealed partial class IslandWindow
         bool visible = _settings.Get("island.visible", true)
                        && !(_bottomAnchored && _taskbarHidden)
                        && !_spotlightOccluded
-                       && !FullscreenSuppressed
+                       && !OverlaySuppressed
                        // 投放会话期间必须留在屏幕上：用户正拖着文件对着岛
                        && !(hideIdle && ActiveLive == null && _tempContent == null && !_dropping && !_fsPeek)
                        && !(quiet && _tempContent == null && !_hover && !_touchExpand && !_dropping
@@ -1068,8 +1237,12 @@ public sealed partial class IslandWindow
         if (visible)
         {
             AppWindow.Show(false);
-            _presenter.IsAlwaysOnTop = false;
-            _presenter.IsAlwaysOnTop = true;
+            // 嵌入态岛是任务栏子窗口，层叠由任务栏管，不能再按顶层窗口断言置顶
+            if (!_embedded)
+            {
+                _presenter.IsAlwaysOnTop = false;
+                _presenter.IsAlwaysOnTop = true;
+            }
             // 输入会话中重断言必须保住可激活状态，否则会前功尽弃
             Win32.MakeIslandStyle(_hwnd, noActivate: !_input.IsActive);
             // MakeIslandStyle 里的 SWP_FRAMECHANGED 可能让窗口形状失效，重新断言一次
@@ -1112,6 +1285,24 @@ public sealed partial class IslandWindow
         }
 
         if (!key.StartsWith("island.", StringComparison.Ordinal)) return;
+
+        // 岛体规则：重新解析并按新规则立刻裁决一次（不重排窗口，规则改的是形态不是几何）
+        if (key is IslandRules.SettingKey or IslandRules.EnabledKey)
+        {
+            if (!DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    ReloadRules();
+                    UpdateFullscreenState(force: true);
+                });
+                return;
+            }
+
+            ReloadRules();
+            UpdateFullscreenState(force: true);
+            return;
+        }
 
         // 勿扰只改可见性，不值得走一遍完整的外观/位置刷新
         if (key == QuietMode.UntilKey)

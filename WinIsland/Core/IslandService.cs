@@ -61,6 +61,13 @@ public sealed class IslandService
     public void DismissTemporary(string ownerId)
         => RunOnUI(() => _island.DismissTemporary(ownerId));
 
+    /// <summary>插件 HUD（音量/亮度式的浅色进度胶囊），占用临时内容那一格。</summary>
+    public void ShowHud(string ownerId, IslandHudContent content)
+        => RunOnUI(() => _island.ShowHud(ownerId, content));
+
+    public void DismissHud(string ownerId)
+        => RunOnUI(() => _island.DismissHud(ownerId));
+
     public void OpenSpotlight(string ownerId, IslandSpotlight spotlight)
         => RunOnUI(() => _spotlight.Show(ownerId, spotlight));
 

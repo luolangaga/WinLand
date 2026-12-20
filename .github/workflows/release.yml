@@ -62,6 +62,18 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: 构建任务栏辅助 DLL
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "未找到 Visual C++ 编译器" }
+          $arch = if ("${{ matrix.arch }}" -eq "arm64") { "amd64_arm64" } else { "amd64" }
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
+          New-Item -ItemType Directory -Force native/WinIslandTaskbarSlot/bin | Out-Null
+          cmd /c "`"$vcvars`" $arch >nul && cl /nologo /LD /EHsc /O2 /std:c++17 /DUNICODE /D_UNICODE native\WinIslandTaskbarSlot\WinIslandTaskbarSlot.cpp /Fe:native\WinIslandTaskbarSlot\bin\WinIslandSlot.dll /link /DEF:native\WinIslandTaskbarSlot\WinIslandTaskbarSlot.def ole32.lib oleaut32.lib shell32.lib user32.lib"
+          if ($LASTEXITCODE -ne 0) { throw "任务栏辅助 DLL 构建失败" }
+
       # 自包含发布：.NET 运行时和 Windows App SDK 都在目录里，用户不需要另装运行时
       - name: 发布自包含程序 (${{ matrix.rid }})
         env:

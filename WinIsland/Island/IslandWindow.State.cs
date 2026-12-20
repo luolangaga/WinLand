@@ -216,9 +216,22 @@ public sealed partial class IslandWindow
             return;
         }
 
+        // HUD 不进展开栈：兜底，正常路径 OnHoverEnter 已经在展开前把它撤掉了。
+        // （漏掉这里的话，任何"展开态 + HUD 仍在显示"的组合都会把它挂成队列首卡的大白卡。）
+        if (wantExpand && _hudView != null && ReferenceEquals(_tempContent, _hudView.Root))
+            DropHudForExpansion();
+
         // 展开态如果还带着临时消息：它此刻应该是队列首卡
         bool tempCard = _tempContent != null && wantExpand;
-        if (tempCard) _tempCard = CreateTempCard();
+        if (tempCard)
+        {
+            _tempCard = CreateTempCard();
+
+            // 主岛此刻是临时内容，活动视图很可能正挂在某张队列卡片里。先把队列拆掉把它释放出来，
+            // 否则下一步把它塞回 ContentHost 会撞上「元素已在另一个父级下」（E_INVALIDARG）。
+            // 紧接着 BuildQueue 会用同一批 surface 重建，顺序不变。
+            TeardownQueue();
+        }
 
         if (live.MorphView != null)
         {
@@ -693,6 +706,15 @@ public sealed partial class IslandWindow
         if (live == null) return false;
         if (live.MorphView == null && live.ExpandedContent == null) return false;
         if (_expanded) return false;
+
+        // 确认真的要展开之后再撤 HUD（提前撤，若下面因为没内容而不展开，岛体会挂着一份没人管的旧视图）。
+        // HUD 是瞬时提示，绝不进展开栈：留着它会被当成临时消息挂进队列首卡，
+        // 变成一张 420 宽、里面只放一条 250×44 胶囊的大卡（见 DropHudForExpansion）。
+        DropHudForExpansion();
+
+        // 真嵌入态先脱离任务栏：展开队列向任务栏上方生长，子窗口会被父窗口裁掉。
+        // 脱离保持屏幕位置不变，展开动画从原处继续；收起后由看门狗重新嵌入。
+        if (_embedded) DetachFromTaskbar("expanded");
 
         _expanded = true;
         // 临时消息显示期间也允许展开：消息改挂队列首卡，主岛让给活动内容（收起后消息回主岛）

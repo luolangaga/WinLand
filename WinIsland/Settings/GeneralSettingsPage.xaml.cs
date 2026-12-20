@@ -9,6 +9,7 @@ namespace WinIsland.Settings;
 public sealed partial class GeneralSettingsPage : UserControl
 {
     private const string PositionKey = "island.position";
+    private const string BottomDockKey = "island.bottomDock";
     private const string HorizontalKey = "island.horizontal";
     private const string TopOffsetKey = "island.topOffset";
     private const string BottomOffsetKey = "island.bottomOffset";
@@ -45,6 +46,16 @@ public sealed partial class GeneralSettingsPage : UserControl
         _openOnboarding = openOnboarding;
         InitializeComponent();
 
+        // 滑杆右侧的数值：改的时候一眼能看到当前值，不用靠拖动幅度猜。
+        BindSliderValue(RadiusSlider, RadiusValue, v => $"{v:0}%");
+        BindSliderValue(OpacitySlider, OpacityValue, v => $"{v:0}%");
+        BindSliderValue(HoverDelaySlider, HoverDelayValue, v => $"{v:0} ms");
+        BindSliderValue(ScaleIslandSlider, ScaleIslandValue, v => $"{v:0}%");
+        BindSliderValue(ScaleIdleSlider, ScaleIdleValue, v => $"{v:0}%");
+        BindSliderValue(ScaleStripSlider, ScaleStripValue, v => $"{v:0}%");
+        BindSliderValue(OffsetSlider, OffsetValue, v => $"{v:0}");
+        BindSliderValue(HorizontalOffsetSlider, HorizontalOffsetValue, v => $"{v:0}");
+
         BuildChoiceCards();
         IdleEdgeToggle.IsOn = _settings.Get("island.idleEdgeHide", false);
 
@@ -52,6 +63,11 @@ public sealed partial class GeneralSettingsPage : UserControl
         HideIdleToggle.IsOn = _settings.Get("island.hideWhenIdle", false);
         ActivityCountToggle.IsOn = _settings.Get("island.showActivityCount", true);
         DropToggle.IsOn = _settings.Get("island.dropEnabled", true);
+        var dock = _settings.Get(BottomDockKey, "overlay");
+        EmbedToggle.IsOn = dock == "embed" || dock == "reserve";
+        SlotToggle.IsOn = _settings.Get("island.taskbarSlot", false);
+        SlotWidthBox.Value = _settings.Get("island.taskbarSlotWidth", 190);
+        SlotWidthBox.IsEnabled = SlotToggle.IsOn;
         HoverExpandToggle.IsOn = _settings.Get(HoverExpandKey, true);
         HoverDelaySlider.Value = _settings.Get(HoverDelayKey, 0.0);
         HoverDelaySlider.IsEnabled = HoverExpandToggle.IsOn;
@@ -397,6 +413,32 @@ public sealed partial class GeneralSettingsPage : UserControl
     {
         if (_loading) return;
         _settings.Set("island.dropEnabled", DropToggle.IsOn);
+    }
+
+    private void EmbedToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Set(BottomDockKey, EmbedToggle.IsOn ? "embed" : "overlay");
+    }
+
+    private void SlotToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        SlotWidthBox.IsEnabled = SlotToggle.IsOn;
+        if (_loading) return;
+        _settings.Set("island.taskbarSlot", SlotToggle.IsOn);
+    }
+
+    private static void BindSliderValue(Slider slider, TextBlock label, Func<double, string> format)
+    {
+        label.Text = format(slider.Value);
+        slider.ValueChanged += (_, e) => label.Text = format(e.NewValue);
+    }
+
+    private void SlotWidthBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading) return;
+        if (double.IsNaN(args.NewValue)) return;
+        _settings.Set("island.taskbarSlotWidth", (int)args.NewValue);
     }
 
     private void ActivityCountToggle_Toggled(object sender, RoutedEventArgs e)

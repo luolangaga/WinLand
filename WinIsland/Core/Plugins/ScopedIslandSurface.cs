@@ -96,6 +96,34 @@ public sealed class ScopedIslandSurface : IIslandSurface
     public void DismissTemporary()
         => _owner.RunScoped(_scope, "DismissTemporary", () => DismissTemporaryCore());
 
+    /// <summary>HUD 也占用临时内容那一格：停用/卸载时用同一个撤回器收走，不留一条挂在屏幕上的胶囊。</summary>
+    internal void ShowHud(IslandHudContent content)
+        => _owner.RunScoped(_scope, "Hud", () => ShowHudCore(content));
+
+    private void ShowHudCore(IslandHudContent content)
+    {
+        if (!_owner.TryEnter(_scope, "Hud") || content is null)
+        {
+            return;
+        }
+
+        RegisterTemporaryRevoker();
+        _island.ShowHud(_owner.Info.Id, content);
+    }
+
+    internal void DismissHud()
+        => _owner.RunScoped(_scope, "DismissHud", () => DismissHudCore());
+
+    private void DismissHudCore()
+    {
+        if (!_owner.TryEnter(_scope, "DismissHud"))
+        {
+            return;
+        }
+
+        _island.DismissHud(_owner.Info.Id);
+    }
+
     private void DismissTemporaryCore()
     {
         if (!_owner.TryEnter(_scope, "DismissTemporary"))

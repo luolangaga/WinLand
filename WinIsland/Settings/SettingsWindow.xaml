@@ -18,36 +18,184 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" Title="WinIsland" Subtitle="灵动岛设置">
+        <TitleBar x:Name="AppTitleBar" Title="WinIsland" Subtitle="设置">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="Assets/AppIcon.ico" />
             </TitleBar.IconSource>
         </TitleBar>
 
         <NavigationView
- AutomationProperties.AutomationId="Nav"            x:Name="Nav"
+            x:Name="Nav"
             Grid.Row="1"
+            AutomationProperties.AutomationId="Nav"
             IsBackButtonVisible="Collapsed"
+            IsPaneToggleButtonVisible="True"
             IsSettingsVisible="False"
-            OpenPaneLength="220"
+            OpenPaneLength="252"
             PaneDisplayMode="Left"
             SelectionChanged="Nav_SelectionChanged">
+            <NavigationView.KeyboardAccelerators>
+                <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearch_Invoked" />
+            </NavigationView.KeyboardAccelerators>
             <NavigationView.PaneHeader>
-                <StackPanel Margin="16,12,16,20" Spacing="4">
-                    <TextBlock Text="WinIsland" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock Text="你的桌面，轻盈有序" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel Margin="16,10,16,14" Spacing="12">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="WinIsland" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock
+                            Text="你的桌面，轻盈有序"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <AutoSuggestBox
+                        x:Name="SearchBox"
+                        AutomationProperties.AutomationId="SettingsSearch"
+                        AutomationProperties.Name="搜索设置项"
+                        KeyDown="Search_KeyDown"
+                        PlaceholderText="搜索设置和插件"
+                        QueryIcon="Find"
+                        QuerySubmitted="Search_QuerySubmitted"
+                        TextChanged="Search_TextChanged" />
                 </StackPanel>
             </NavigationView.PaneHeader>
             <NavigationView.PaneFooter>
-                <TextBlock Text="设置即时保存" Margin="16,12,16,20" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock
+                    Margin="16,12,16,20"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="设置即时保存" />
             </NavigationView.PaneFooter>
-            <Frame x:Name="ContentFrame" IsNavigationStackEnabled="False">
-                <Frame.ContentTransitions>
-                    <TransitionCollection>
-                        <NavigationThemeTransition />
-                    </TransitionCollection>
-                </Frame.ContentTransitions>
-            </Frame>
+            <Grid>
+                <Frame x:Name="ContentFrame" IsNavigationStackEnabled="False">
+                    <Frame.ContentTransitions>
+                        <TransitionCollection>
+                            <NavigationThemeTransition />
+                        </TransitionCollection>
+                    </Frame.ContentTransitions>
+                </Frame>
+
+                <!-- 搜索结果层：盖住当前页面，按「页面 + 命中的设置项」列出 -->
+                <Grid
+                    x:Name="SearchLayer"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Padding="32,26,32,10" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="搜索结果" Style="{StaticResource TitleTextBlockStyle}" />
+                            <TextBlock
+                                x:Name="SearchSummary"
+                                AutomationProperties.AutomationId="SettingsSearch.Summary"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Top"
+                            AutomationProperties.Name="关闭搜索"
+                            Click="CloseSearch_Click"
+                            ToolTipService.ToolTip="关闭搜索（Esc）">
+                            <FontIcon Glyph="&#xE711;" FontSize="14" />
+                        </Button>
+                    </Grid>
+
+                    <ListView
+                        x:Name="SearchResults"
+                        Grid.Row="1"
+                        Padding="24,0,24,24"
+                        AutomationProperties.AutomationId="SettingsSearch.Results"
+                        IsItemClickEnabled="True"
+                        ItemClick="SearchResults_ItemClick"
+                        KeyDown="SearchResults_KeyDown"
+                        SelectionMode="Single">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="12,8" />
+                                <Setter Property="Margin" Value="0,2,0,0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="38" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border
+                                        Width="36"
+                                        Height="36"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="8">
+                                        <FontIcon
+                                            FontSize="15"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            Glyph="{Binding Glyph}" />
+                                    </Border>
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Spacing="2">
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding PageTitle}" />
+                                        <TextBlock
+                                            FontSize="14"
+                                            Text="{Binding Detail}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                    </StackPanel>
+                                    <Border
+                                        Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="10"
+                                        Padding="8,2">
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Kind}" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <StackPanel
+                        x:Name="SearchEmpty"
+                        Grid.Row="1"
+                        MaxWidth="340"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10"
+                        Visibility="Collapsed">
+                        <FontIcon
+                            FontSize="30"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Glyph="&#xE721;" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Text="没有找到匹配的设置" />
+                        <TextBlock
+                            Text="换个关键词试试插件名或设置项名称。"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </NavigationView>
     </Grid>
 </Window>

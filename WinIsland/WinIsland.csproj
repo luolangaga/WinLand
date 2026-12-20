@@ -33,6 +33,11 @@
     <Content Include="Assets\AppIcon.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 自带任务栏插槽 helper（原生 DLL，先跑 native/WinIslandTaskbarSlot/build.ps1 产出） -->
+    <Content Include="..\native\WinIslandTaskbarSlot\bin\WinIslandSlot.dll"
+             Link="WinIslandSlot.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('..\native\WinIslandTaskbarSlot\bin\WinIslandSlot.dll')" />
   </ItemGroup>
 
   <ItemGroup>

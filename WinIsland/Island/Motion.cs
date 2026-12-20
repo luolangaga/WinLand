@@ -142,6 +142,7 @@ internal sealed class MorphProgress(Action<double> apply)
 
     internal void To(double target, TimeSpan duration)
     {
+        if (_running && target == _target && Motion.Enabled) return;
         Stop();
         _from = Value;
         _target = target;
@@ -175,7 +176,7 @@ internal sealed class MorphProgress(Action<double> apply)
     private void Render(object? sender, object e)
     {
         double t = Math.Clamp(_clock.Elapsed.TotalMilliseconds / _milliseconds, 0, 1);
-        Value = _from + (_target - _from) * (1 - Math.Pow(1 - t, 3));
+        Value = _from + (_target - _from) * MotionCurve.Ease(t);
         apply(Value);
         if (t >= 1) Stop();
     }

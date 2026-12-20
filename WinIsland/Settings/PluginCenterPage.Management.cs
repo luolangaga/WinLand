@@ -36,8 +36,10 @@ public sealed partial class PluginCenterPage
             Minimum = 0,
             Maximum = 999,
             SmallChange = 5,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
-            Width = 136,
+            // 不要用 Compact：它把上下按钮放进弹出层，在设置页的滚动容器里
+            // 会出现「图标悬在半空、不随页面滚走」的残影（issue #8）。
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            Width = 150,
             VerticalAlignment = VerticalAlignment.Center,
             IsEnabled = !IsBusy,
         };

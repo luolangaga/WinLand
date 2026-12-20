@@ -27,6 +27,7 @@ internal sealed class InputSession : IDisposable
     private readonly nint _hwnd;
     private readonly IPluginLogger _log;
     private readonly Action? _afterStyleChange;
+    private readonly Action? _beforeTryBegin;
 
     /// <summary>会话进行中：窗口当前可激活且已在尝试保持前台。</summary>
     public bool IsActive { get; private set; }
@@ -37,12 +38,13 @@ internal sealed class InputSession : IDisposable
     /// <summary>会话结束（窗口失活）时触发，UI 线程同步，触发时样式已还原。</summary>
     public event Action? Exited;
 
-    public InputSession(Window window, IPluginLogger log, Action? afterStyleChange = null)
+    public InputSession(Window window, IPluginLogger log, Action? afterStyleChange = null, Action? beforeTryBegin = null)
     {
         _window = window;
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _log = log;
         _afterStyleChange = afterStyleChange;
+        _beforeTryBegin = beforeTryBegin;
         _window.Activated += OnActivated;
     }
 
@@ -65,6 +67,8 @@ internal sealed class InputSession : IDisposable
     /// </summary>
     public bool TryBegin()
     {
+        // 进入会话前的准备（岛窗口用它先脱离任务栏子窗口态：子窗口抢不到前台）
+        _beforeTryBegin?.Invoke();
         Win32.SetActivatable(_hwnd, true);
 
         if (IsActive) return true;

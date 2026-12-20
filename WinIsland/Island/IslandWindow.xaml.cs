@@ -196,8 +196,6 @@ public sealed partial class IslandWindow : Window
     private Size _currentIsland;
     private int _windowPhysW;
     private int _windowPhysH;
-    private Storyboard? _sizeStoryboard;
-    private int _animVersion;
     private readonly RectangleGeometry _clip = new();
 
     // 内容交接（换内容时旧内容淡出、新内容稍后淡入）：见 SwapContent
@@ -241,6 +239,9 @@ public sealed partial class IslandWindow : Window
     private IslandBackdrop? _backdrop;
     private bool _backdropOwned;
     private bool _materialApplied;
+    // 真嵌入态强制关闭窗级系统材质：Acrylic/Mica 控制器挂在子窗口上不可靠，
+    // 且岛坐在任务栏自己的材质背景上，纯色/透明底衬看起来反而更原生。
+    private bool _materialSuppressed;
     // 最近一次圆角对应的岛体高度与展开态，风格切换时据此按当前状态重算圆角
     private double _radiusHeight = IdleBaseSize.Height;
     private bool _radiusExpanded;
@@ -254,8 +255,9 @@ public sealed partial class IslandWindow : Window
     private bool _positionApplied;
     /// <summary>底部模式：任务栏已收起（自动隐藏/全屏）→ 岛一起收起。</summary>
     private bool _taskbarHidden;
-    /// <summary>上次贴合的任务栏底边，用于识别条带移动/变高/换分辨率（只在真的变了才动窗口）。</summary>
-    private int _lastStripBottom;
+    private readonly TaskbarRecovery _taskbarRecovery = new();
+    private (nint Handle, Windows.Graphics.RectInt32 Strip, int TrayLeft)? _taskbarLayout;
+    private bool _windowClosed;
     /// <summary>看门狗：置顶自愈（两种位置模式）+ 任务栏跟随（仅底部模式）。</summary>
     private DispatcherQueueTimer? _watchdog;
     /// <summary>上一拍看到的勿扰状态：只为在「静默开始/结束」那一刻刷新一次可见性。</summary>
@@ -266,6 +268,7 @@ public sealed partial class IslandWindow : Window
     private Windows.Graphics.RectInt32[] _freeBands = Array.Empty<Windows.Graphics.RectInt32>();
     private bool _freeBandsInFlight;
     private bool _freeBandsDirty;
+    private double _placedCompactWidth, _placedBadgeExtent;
     private bool _freeBandsFallbackLogged;
     private long _freeBandsAt;
     /// <summary>最近一次置顶自愈的元凶描述与时间（日志去重）＋累计次数。</summary>
@@ -282,7 +285,7 @@ public sealed partial class IslandWindow : Window
     private Windows.Graphics.RectInt32 _displayOuter;
 
     // 位置切换滑动：只移动窗口、绝不改窗口尺寸
-    private DispatcherQueueTimer? _positionSlide;
+    private bool _sliding;
     private int _slideFromX, _slideFromY, _slideToX, _slideToY;
     private long _slideStartTick;
     /// <summary>方向刚切换瞬间岛体的屏幕 Y：滑动起点，保证岛体不跳变。</summary>
@@ -313,6 +316,15 @@ public sealed partial class IslandWindow : Window
     {
         get
         {
+            // 规则钉位优先于用户滚轮钉位：规则命中期间要「放歌时音乐顶到最前」，
+            // 规则失效后立刻回到用户自己翻到的那张（两者都不在时按优先级取 _live[0]）。
+            if (_rulePinnedOwner != null)
+            {
+                foreach (var entry in _live)
+                {
+                    if (entry.Owner == _rulePinnedOwner) return entry;
+                }
+            }
             if (_pinnedCompactOwner != null)
             {
                 foreach (var entry in _live)
@@ -427,7 +439,8 @@ public sealed partial class IslandWindow : Window
 
         // 输入会话：默认不激活，只有内容里的文本框获得焦点/被点击时才临时放开（见 InputSession）。
         // 检测挂 RootGrid 而不是 IslandRoot：展开队列卡片里的输入控件同样要接住。
-        _input = new InputSession(this, _log, () => UpdateHitRegion(force: true));
+        _input = new InputSession(this, _log, () => UpdateHitRegion(force: true),
+            () => { if (_embedded) DetachFromTaskbar("inputSession"); });
         _input.Attach(RootGrid);
         _input.Exited += OnInputSessionExited;
 
@@ -501,15 +514,16 @@ public sealed partial class IslandWindow : Window
         DisplayResolver.DisplaysInvalidated += OnDisplaysInvalidatedFromAnyThread;
         Closed += (_, _) =>
         {
+            _windowClosed = true;
+            // 退出前若还嵌在任务栏里，先脱离回顶层再销毁（不给 explorer 留一个已销毁的子窗口引用）
+            if (_embedded) DetachFromTaskbar("closing");
             SystemTheme.Changed -= OnSystemThemeChanged;
             DisplayResolver.DisplaysInvalidated -= OnDisplaysInvalidatedFromAnyThread;
             _input.Dispose();
-            _sizeStoryboard?.Stop();
-            ReleaseSizeClock();
+            StopSizeMotion();
             _islandFade?.Stop();
             SettleContentSwap();
             StopPositionSlide();
-            _positionSlide = null;
             _watchdog?.Stop();
             _watchdog = null;
             _strip?.Close();
@@ -528,6 +542,8 @@ public sealed partial class IslandWindow : Window
         _tailOwner = _settings.Get<string?>(QueueTailKey, null);
         // 小岛常驻被滚轮钉住的那张：同样按插件 id 记忆
         _pinnedCompactOwner = _settings.Get<string?>(CompactPinKey, null);
+        // 岛体规则必须在看门狗起来之前读进来（ApplyPositionMode 会启动它）
+        ReloadRules();
         ApplyScaleSettings();
         ApplyPositionMode();
         ApplyStyle();
@@ -582,11 +598,15 @@ public sealed partial class IslandWindow : Window
 
     public void ShowTemporary(UIElement content, Size size, TimeSpan duration, string? owner = null)
     {
+        _hudView = null;
+        _hudKey = null;
         _tempContent = content;
         _tempSize = size;
         _tempOwner = owner;
         _tempMessage = null;
         _tempCard = null;
+        // 临时消息/HUD 可能比任务栏条带高（消息卡最高 72 DIP）：真嵌入态先脱离，避免被父窗口裁切
+        if (_embedded) DetachFromTaskbar("temporary");
         _tempTimer.Stop();
         _tempTimer.Interval = duration;
         _tempTimer.Start();
@@ -608,6 +628,8 @@ public sealed partial class IslandWindow : Window
         if (_tempContent == null) return;
         if (owner != null && _tempOwner != owner) return;
         _tempTimer.Stop();
+        _hudView = null;
+        _hudKey = null;
         _tempContent = null;
         _tempOwner = null;
         _tempMessage = null;
@@ -713,7 +735,7 @@ public sealed partial class IslandWindow : Window
     /// </summary>
     internal Win32.RECT MainIslandScreenRect()
     {
-        var pos = AppWindow.Position;
+        var pos = ScreenOrigin;
         var rect = MainIslandShapeRect(Scale);
         return new Win32.RECT
         {
@@ -728,7 +750,7 @@ public sealed partial class IslandWindow : Window
     internal (Win32.RECT Rect, Size Size, double RadiusPixels) SpotlightReturnAnchor()
     {
         Size size = _tempContent != null ? _tempSize : CompactLive is { } live ? CompactSizeOf(live) : IdleSize;
-        var pos = AppWindow.Position;
+        var pos = ScreenOrigin;
         double scale = Scale;
         double x = IslandLeftInWindow(scale, size.Width);
         double y = IslandTopInWindow(_bottomAnchored, scale, size.Height);
@@ -805,10 +827,7 @@ public sealed partial class IslandWindow : Window
         {
             // 岛体整块正在淡入，内容层直接就位（再套一层内容交接会变成两段淡入叠在一起）
             SetContentImmediate(_tempContent);
-            _sizeStoryboard?.Stop();
-            _sizeStoryboard = null;
-            ReleaseSizeClock();
-            ++_animVersion;
+            StopSizeMotion();
             _currentIsland = _currentTotalSize = _tempSize;
             IslandRoot.Width = _tempSize.Width;
             IslandRoot.Height = _tempSize.Height;
@@ -819,10 +838,7 @@ public sealed partial class IslandWindow : Window
         var live = CompactLive;
         SetContentImmediate(live?.MorphView?.View ?? live?.CompactContent ?? _idleContent);
         var size = live == null ? IdleSize : CompactSizeOf(live);
-        _sizeStoryboard?.Stop();
-        _sizeStoryboard = null;
-        ReleaseSizeClock();
-        ++_animVersion;
+        StopSizeMotion();
         _currentIsland = _currentTotalSize = size;
         IslandRoot.Width = size.Width;
         IslandRoot.Height = size.Height;
@@ -875,11 +891,16 @@ public sealed partial class IslandWindow : Window
         var material = IslandStyle.ParseMaterial(_settings.Get(IslandStyle.MaterialKey, IslandStyle.AcrylicValue));
         _systemLight = SystemTheme.IsLight;
         bool light = IslandStyle.IsLightChrome(style, _systemLight);
-        if (_styleApplied && style == _style && material == _material && light == _light) return;
+        // 嵌入态（底部 + embed）抑制窗级材质；直接读设置而非 _bottomAnchored 字段，
+        // 避免 RefreshFromSettings 里 ApplyStyle 先于 ApplyPositionMode 的时序差。
+        bool suppress = EmbedSettingOn
+            && string.Equals(_settings.Get(PositionKey, PositionTop), PositionBottom, StringComparison.OrdinalIgnoreCase);
+        if (_styleApplied && style == _style && material == _material && light == _light && suppress == _materialSuppressed) return;
 
         _style = style;
         _material = material;
         _light = light;
+        _materialSuppressed = suppress;
         _styleApplied = true;
 
         RootGrid.RequestedTheme = IsLightChrome ? ElementTheme.Light : ElementTheme.Dark;
@@ -935,6 +956,23 @@ public sealed partial class IslandWindow : Window
         }
 
         if (_dropping) RebuildDropPanel();
+
+        if (_hudView is { } hud)
+        {
+            // HUD 的配色同样是建视图时烘进去的：按新主题重建一份，填充直接落在当前进度上。
+            var view = new HudView(hud.Source, _style, _light, HudRadius);
+            _hudView = view;
+            _tempContent = view.Root;
+            if (_tempCard != null)
+            {
+                _tempCard = CreateTempCard();
+                BuildQueue();
+            }
+            else
+            {
+                SetContentImmediate(view.Root);
+            }
+        }
     }
 
     /// <summary>
@@ -943,15 +981,10 @@ public sealed partial class IslandWindow : Window
     /// </summary>
     private void ApplyBackdrop()
     {
-        if (_style != IslandStyleKind.Fluent)
+        if (_style != IslandStyleKind.Fluent || _materialSuppressed)
         {
             _materialApplied = false;
-            if (_backdropOwned)
-            {
-                _backdrop?.Clear();
-                SystemBackdrop = new TransparentBackdrop();
-                _backdropOwned = false;
-            }
+            ReleaseWindowMaterial();
             return;
         }
 
@@ -983,6 +1016,17 @@ public sealed partial class IslandWindow : Window
         _materialApplied = false;
         SystemBackdrop = new TransparentBackdrop();
         _backdropOwned = false;
+    }
+
+    /// <summary>释放窗级控制器并回到全透明画布（Apple / 嵌入抑制共用）。</summary>
+    private void ReleaseWindowMaterial()
+    {
+        if (_backdropOwned)
+        {
+            _backdrop?.Clear();
+            _backdropOwned = false;
+        }
+        if (SystemBackdrop is not TransparentBackdrop) SystemBackdrop = new TransparentBackdrop();
     }
 
     /// <summary>就地刷新队列卡片与翻页按钮的外观（不重放形态动画）。</summary>
@@ -1150,7 +1194,11 @@ public sealed partial class IslandWindow : Window
     }
 
     /// <summary>拖拽进行中的指针移动（没在拖时是空操作，其余交互完全不受影响）。</summary>
-    private void IslandRoot_PointerMoved(object sender, PointerRoutedEventArgs e) => ContinueDrag(e);
+    private void IslandRoot_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        ContinueDrag(e);
+    }
+
 
     /// <summary>
     /// 松手：结束拖拽。真拖过就吃掉这次事件，避免顺手又触发插件点击；
@@ -1198,6 +1246,8 @@ public sealed partial class IslandWindow : Window
     /// </summary>
     private void ShowIslandMenu(Point position)
     {
+        // 右键菜单要抢前台（输入会话）：子窗口抢不到前台，先脱离回覆盖窗
+        if (_embedded) DetachFromTaskbar("contextMenu");
         var menu = new MenuFlyout();
 
         var settings = new MenuFlyoutItem { Text = "打开设置…", Icon = new FontIcon { Glyph = "\uE713" } };
@@ -1407,6 +1457,7 @@ public sealed partial class IslandWindow : Window
         if (IsDragging) return;        // 拖拽期间悬停语义完全失效（见 IslandRoot_PointerEntered）
         if (_touchExpand) return;      // 触控展开常驻：鼠标位置不参与收起裁决
         if (_input.IsActive) return;   // 输入会话常驻：输入期间鼠标移开也不收起
+
         if (!IsCursorOverIsland())
         {
             _hoverIntent.Stop();
@@ -1420,13 +1471,12 @@ public sealed partial class IslandWindow : Window
     {
         Win32.GetCursorPos(out var pt);
         var s = Scale;
-        var pos = AppWindow.Position;
-        var size = AppWindow.Size;
+        var pos = ScreenOrigin;
         double iw = _currentTotalSize.Width * s;
         double ih = _currentTotalSize.Height * s;
         double ix = pos.X + IslandLeftInWindow(s, _currentTotalSize.Width);
         double iy = _bottomAnchored
-            ? pos.Y + size.Height - (Pad + _currentTotalSize.Height) * s
+            ? pos.Y + _windowPhysH - (Pad + _currentTotalSize.Height) * s
             : pos.Y + Pad * s;
         const double slack = 6;
         return pt.X >= ix - slack && pt.X <= ix + iw + slack

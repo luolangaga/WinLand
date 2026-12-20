@@ -613,3 +613,36 @@ if (Context is IPluginBus bus)
 * 同一进程内有效；主题名由插件自行约定（建议点分小写）。
 * 需要宿主 **2.6.0** 及以上（`min_host_version: "2.6.0"`）。
 * 宿主自己也用总线：内置「正在播放」订阅 `host.media.playpause`（全局快捷键 `Ctrl+Alt+P` 触发）。
+
+## 2.7 增量：岛体 HUD（音量 / 亮度式进度胶囊）
+
+内置的「音量与亮度」插件就是这条能力的第一个使用者。任何插件都可以在宿主 **2.7.0+** 上用同一个 API
+显示「背景浅色填充 = 进度」的小胶囊，不需要自己搭视图、算动画：
+
+```csharp
+if (Context is IIslandHud hud)
+{
+    hud.Show(new IslandHudContent
+    {
+        Key = "download",
+        Glyph = "\uE896",          // Segoe Fluent Icons 字形
+        Label = "下载",
+        Value = 0.42,              // 0..1，宿主夹取
+        ValueText = "42%",         // 不传就按 Value 显示百分比
+        // AccentColor = Color.FromArgb(255, 0, 120, 212),  // 可选：填充强调色
+        Duration = TimeSpan.FromSeconds(2),
+    });
+}
+```
+
+语义：
+
+* HUD 占用岛体的「临时内容」那一格：会暂时替换当前消息 / 临时卡片，停留结束后自动回到原来的常驻内容。同一时刻只显示一条，后到的替换先到的（与 `Island.Show` 同级）。
+* **同一个 `Key` 连续调用是原地更新**：胶囊尺寸不变，填充从当前值平滑滑向新值，停留计时重置。音量 / 亮度这种一秒变十次的场景不要换 Key，否则每一下都会重建视图、闪一次交接。
+* 尺寸固定为 **250 × 44 DIP**（比紧凑小岛略大一点），不开放自定义尺寸，避免不同插件把岛撑成各种形状。`Value`、`ValueText`、`Glyph`、`Label` 都是内容级参数。
+* `ValueText` 为 null 时按百分比格式化；`Glyph` 用 Segoe Fluent Icons；`Label` 可以为空（只显示图标与数值）。
+* `AccentColor` 只影响填充色；不传就用中性浅色（深色岛上浅白、浅色岛上浅灰），和岛体主题自动配对。
+* `Dismiss()` 主动收起本插件正在显示的 HUD；插件停用 / 卸载时宿主也会把它一起收走。
+* 调用线程不限，宿主会编组到 UI 线程；传 `null` 内容会被忽略。
+* 能力门槛：`min_host_version: "2.7.0"`（`api_version` 仍是 `2`）。旧宿主没有这个接口，`Context is IIslandHud` 会得到 `false`，按能力降级即可。
+

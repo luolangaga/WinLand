@@ -26,7 +26,7 @@ public sealed partial class IslandWindow
 
     // 总数来自活动注册表，包含主岛和未翻到的队列卡片，不把临时消息算作活动。
     // 与尺寸动画共用 UpdateHitRegion，实际渲染位置和窗口形状同帧更新。
-    private ShapeRect? UpdateActivityCountBadge(double scale)
+    private ShapeRect? UpdateActivityCountBadge(double scale, ShapeRect shape)
     {
         bool visible = IslandRoot.IsLoaded && _showActivityCount && _live.Count > 1 && !_dropping
                        && !_spotlightOccluded && (_tempContent == null || _expanded);
@@ -49,7 +49,6 @@ public sealed partial class IslandWindow
             ? main.X - ActivityCountGap - ActivityCountSize : main.Right + ActivityCountGap);
         Canvas.SetTop(ActivityCountBadge, main.Y + (main.Height - ActivityCountSize) / 2);
 
-        var shape = MainIslandShapeRect(scale);
         double x = left ? shape.X1 - (ActivityCountGap + ActivityCountSize) * scale
                         : shape.X2 + ActivityCountGap * scale;
         double y = (shape.Y1 + shape.Y2 - ActivityCountSize * scale) / 2;

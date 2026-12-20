@@ -1,0 +1,5 @@
+LIBRARY WinIslandTaskbarSlot
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
+    WinIslandHookProc   PRIVATE

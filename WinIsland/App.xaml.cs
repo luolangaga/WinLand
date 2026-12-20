@@ -8,6 +8,7 @@ using WinIsland.Island;
 using WinIsland.Modules.Battery;
 using WinIsland.Modules.Media;
 using WinIsland.Modules.Messaging;
+using WinIsland.Modules.Osd;
 using WinIsland.Onboarding;
 using WinIsland.Settings;
 
@@ -24,6 +25,7 @@ public partial class App : Application
     private MessageHistory _messages = null!;
     private StartupGuard? _startupGuard;
     private GlobalHotkeys? _hotkeys;
+    private TaskbarSlotService? _taskbarSlot;
     private readonly PluginLogService _logs;
     private TrayIcon? _tray;
     internal SettingsWindow? _settingsWindow;
@@ -116,6 +118,10 @@ public partial class App : Application
             _marketplace = new MarketplaceService(_settings, _logs.Host);
             _updates = new UpdateService(_settings, _logs.Host);
 
+            // 自带「排开任务栏图标」：注入 helper DLL 给岛体留插槽（设置里可关）。
+            _taskbarSlot = new TaskbarSlotService(_settings, m => _logs.Host.Info(m));
+            _taskbarSlot.Start();
+
             // 全局快捷键：岛本身只响应鼠标，没有键盘入口。注册失败（被占用）只记日志。
             _hotkeys = new GlobalHotkeys(_island.Handle, _logs.Host, OnHotkey);
             _hotkeys.Apply(_settings);
@@ -138,11 +144,17 @@ public partial class App : Application
             _plugins.RegisterBuiltIn(
                 BuiltInManifest("messenger", "发送消息", "\uE724", "手动发送灵动岛消息与自定义内容"),
                 () => new MessagePlugin());
+            _plugins.RegisterBuiltIn(
+                BuiltInManifest("osd", "系统提示", "\uE946", "音量、亮度、输入法与电源计划变化时在岛上提示，麦克风被占用时挂一张常驻卡"),
+                () => new OsdPlugin());
 
             await _plugins.InitializeAsync();
 
             _service.AddSettingsPage(new SettingsPageDescriptor(
                 "general", "通用", "\uE713", () => new GeneralSettingsPage(_settings, OpenOnboardingWindow), 0));
+            _service.AddSettingsPage(new SettingsPageDescriptor(
+                "rules", "岛体规则", "\uE945",
+                () => new RulesSettingsPage(_settings, _plugins, _island), 50));
             _service.AddSettingsPage(new SettingsPageDescriptor(
                 "automation", "自动化", "\uE756",
                 () => new AutomationSettingsPage(_settings, _messages, RefreshGlobalSettings), 100));
@@ -419,6 +431,7 @@ public partial class App : Application
     {
         try
         {
+            _logs.Host.Info($"打开设置窗口：page={pageId ?? "(默认)"}，已有窗口={_settingsWindow != null}");
             if (_settingsWindow == null)
             {
                 _settingsWindow = new SettingsWindow(_service, _settings);
@@ -426,6 +439,7 @@ public partial class App : Application
             }
             if (pageId != null) _settingsWindow.SelectPage(pageId);
             _settingsWindow.Activate();
+            _logs.Host.Info("设置窗口已激活。");
         }
         catch (Exception ex)
         {
@@ -462,6 +476,7 @@ public partial class App : Application
         {
             _tray?.Dispose();
             _hotkeys?.Dispose();
+            _taskbarSlot?.Dispose();
             await _plugins.ShutdownAllAsync();
             _plugins.Dispose();
         }

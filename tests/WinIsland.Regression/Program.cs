@@ -28,6 +28,37 @@ void Installed(string directory, string version)
 }
 try
 {
+    await Check("Fluent motion is monotonic and matches the compositor curve", () => {
+        double last = 0;
+        for (int i = 0; i <= 1000; i++)
+        {
+            double u = i / 1000d;
+            double time = 3 * .2 * u * (1 - u) + u * u * u;
+            double progress = MotionCurve.Ease(time);
+            Require(progress >= last && progress <= 1, "Motion overshoot or reversal");
+            Require(Math.Abs(progress - u * u * (3 - 2 * u)) < 1e-6, "Curve mismatch");
+            last = progress;
+        }
+        Require(MotionCurve.Ease(-1) == 0 && MotionCurve.Ease(2) == 1, "Late frame must settle");
+        return Task.CompletedTask;
+    });
+    await Check("Taskbar retries while Explorer settles and recovers after a layout change", () => {
+        var recovery = new TaskbarRecovery();
+        long now = 100;
+        recovery.Restart(now);
+        foreach (int delay in new[] { 750, 2000, 5000, 10000, 30000 })
+        {
+            Require(recovery.Due(now), "Missed taskbar probe");
+            recovery.Probed(now, delay != 10000);
+            now += delay;
+            Require(!recovery.Due(now - 1), "Taskbar polled too early");
+        }
+        recovery.Restart(now - 500);
+        Require(recovery.Due(now - 500), "New taskbar must bypass idle interval");
+        Require(!TaskbarRecovery.Drifted(1, -1, 0, 0), "DPI rounding jitter");
+        Require(TaskbarRecovery.Drifted(150, -48, 0, 0) && TaskbarRecovery.Drifted(0, 0, 2, 0), "Missed displacement");
+        return Task.CompletedTask;
+    });
     await Check("Concurrent settings persist a complete snapshot", async () => {
         var dir = Dir("concurrent");
         using var store = new SettingsService(dir, (message, error) => Console.WriteLine(message + ": " + error));
@@ -346,6 +377,97 @@ try
             "BestFit must pick the larger overlap");
         Require(MonitorLayout.BestFit(monitors, -1000, 50, 400, 200)?.Name == side.Name,
             "BestFit must pick the left monitor for a rect entirely on it");
+        return Task.CompletedTask;
+    });
+
+    await Check("Island rules: parse, order, conditions, round-trip", () =>
+    {
+        const string json = """
+        {
+          // 注释与尾逗号都必须能读（规则源码允许随手写）
+          "version": 1,
+          "rules": [
+            { "id": "game", "name": "游戏全屏", "when": { "process": "game*.exe", "fullscreen": true }, "then": { "mode": "hide" } },
+            { "id": "browser", "name": "浏览器最大化", "when": { "process": "chrome.exe; msedge.exe", "maximized": true }, "then": { "mode": "strip" } },
+            { "id": "night", "name": "深夜隐藏", "when": { "time": "22:00-07:00" }, "then": { "mode": "hide" } },
+          ],
+        }
+        """;
+        var (document, error) = IslandRules.Parse(json);
+        Require(error == null, "rules parse failed: " + error);
+        Require(document.Rules.Count == 3, "Expected 3 rules");
+        Require(document.Rules[0].Id == "game", "Explicit ids must be preserved");
+        Require(document.Rules[0].Then.Mode == RuleDisplayMode.Hide, "Mode must parse as enum");
+
+        var noon = new DateTime(2026, 12, 7, 12, 0, 0);
+        var context = new RuleContext("game.exe", @"C:\Games\game.exe", "Game", "UnityWndClass",
+            true, false, false, false, noon);
+        Require(IslandRules.Match(document.Rules, context)?.Id == "game", "Fullscreen game rule must match");
+
+        context = context with { Process = "chrome.exe", ProcessPath = @"C:\Chrome\chrome.exe", Title = "标签页", Fullscreen = false, Maximized = true };
+        Require(IslandRules.Match(document.Rules, context)?.Id == "browser", "Maximized browser rule must match");
+
+        context = context with { Process = "notepad.exe", ProcessPath = @"C:\Windows\notepad.exe", Maximized = false, Now = new DateTime(2026, 12, 7, 23, 30, 0) };
+        Require(IslandRules.Match(document.Rules, context)?.Id == "night", "Overnight time range must match");
+
+        context = context with { Now = new DateTime(2026, 12, 7, 9, 0, 0) };
+        Require(IslandRules.Match(document.Rules, context) == null, "Outside time range nothing may match");
+
+        string serialized = IslandRules.Serialize(document);
+        var (again, roundTripError) = IslandRules.Parse(serialized);
+        Require(roundTripError == null && again.Rules.Count == 3, "Round-trip must keep every rule");
+        Require(again.Rules[0].Then.Mode == RuleDisplayMode.Hide, "Round-trip must keep the mode");
+        return Task.CompletedTask;
+    });
+
+    await Check("Island rules: wildcards, negation, regex title, disabled rules", () =>
+    {
+        var when = new RuleWhen
+        {
+            Process = "!explorer.exe; *",
+            Title = "/^YouTube/",
+            MediaPlaying = true,
+            HasContent = false,
+        };
+        var rule = new IslandRule { Id = "x", Name = "x", When = when, Then = new RuleThen { Mode = RuleDisplayMode.Strip } };
+        var documents = new List<IslandRule> { rule };
+        var context = new RuleContext("chrome.exe", @"C:\Chrome\chrome.exe", "YouTube - 视频", "Chrome_WidgetWin_1",
+            false, false, true, false, DateTime.Now);
+        Require(IslandRules.Match(documents, context) != null, "Wildcard + regex + negation should match");
+
+        Require(IslandRules.Match(documents, context with { Process = "explorer.exe" }) == null,
+            "Negated process must veto the rule");
+        Require(IslandRules.Match(documents, context with { Title = "首页" }) == null,
+            "Regex title mismatch must veto the rule");
+        Require(IslandRules.Match(documents, context with { MediaPlaying = false }) == null,
+            "Media condition must veto the rule");
+        Require(IslandRules.Match(documents, context with { HasContent = true }) == null,
+            "Content condition must veto the rule");
+
+        rule.Enabled = false;
+        Require(IslandRules.Match(documents, context) == null, "Disabled rules must be skipped");
+        return Task.CompletedTask;
+    });
+
+    await Check("Island rules: default mode and invalid source", () =>
+    {
+        Require(IslandRules.BaseMode(true, "hide", true, false) == RuleDisplayMode.Hide,
+            "Fullscreen hide must beat idle strip");
+        Require(IslandRules.BaseMode(false, "hide", true, false) == RuleDisplayMode.Strip,
+            "Idle edge hide must strip when not fullscreen");
+        Require(IslandRules.BaseMode(false, "strip", false, false) == RuleDisplayMode.Normal,
+            "No avoidance setting must stay normal");
+        Require(IslandRules.BaseMode(true, "normal", false, true) == RuleDisplayMode.Normal,
+            "Normal fullscreen setting must stay visible");
+
+        var (invalidDocument, invalidError) = IslandRules.Parse(
+            """{ "rules": [ { "when": { "title": "/(/" }, "then": { "mode": "strip" } } ] }""");
+        Require(invalidError != null && invalidError.Contains("正则"), "Broken regex must be rejected");
+        Require(invalidDocument.Rules.Count == 0, "Rejected source must not yield half a rule set");
+
+        var (badTimeDocument, badTimeError) = IslandRules.Parse(
+            """{ "rules": [ { "when": { "time": "25:99-99:99" }, "then": { "mode": "strip" } } ] }""");
+        Require(badTimeError != null && badTimeDocument.Rules.Count == 0, "Broken time range must be rejected");
         return Task.CompletedTask;
     });
 

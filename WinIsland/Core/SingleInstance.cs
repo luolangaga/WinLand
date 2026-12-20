@@ -47,7 +47,9 @@ internal sealed class SingleInstance : IDisposable
     /// <paramref name="request"/> 交给在跑的那个实例，调用方提醒用户之后退出即可。
     /// </summary>
     /// <param name="request">要交给在跑实例的自动化请求（null = 只是重复点了图标）。</param>
-    public static SingleInstance? TryAcquire(CommandRequest? request = null)
+    /// <param name="waitMs">大于 0 时（自愈重启）：旧实例正在退出，循环等它释放闸门最多这么久，
+    /// 而不是立刻按「多开」处理。0 = 普通启动，抢不到 immediately 走交接。</param>
+    public static SingleInstance? TryAcquire(CommandRequest? request = null, int waitMs = 0)
     {
         EventWaitHandle? activation = null;
         Mutex? mutex = null;
@@ -65,9 +67,15 @@ internal sealed class SingleInstance : IDisposable
             return null;
         }
 
-        if (TryTakeOwnership(mutex))
+        long deadline = Environment.TickCount64 + Math.Max(0, waitMs);
+        while (true)
         {
-            return new SingleInstance(mutex, activation);
+            if (TryTakeOwnership(mutex))
+            {
+                return new SingleInstance(mutex, activation);
+            }
+            if (Environment.TickCount64 >= deadline) break;
+            Thread.Sleep(100);
         }
 
         // 已经有实例在跑：先让它拿到抢前台的资格（它把设置窗口调到前面时才不会被系统的前台锁挡住），

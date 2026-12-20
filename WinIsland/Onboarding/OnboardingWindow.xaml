@@ -162,6 +162,96 @@
                         </StackPanel>
                     </Border>
 
+                    <!--  底部模式专属：真嵌入 + 排开任务栏图标（选顶部时整卡隐藏）  -->
+                    <Border
+                        x:Name="DockOptionsCard"
+                        Style="{StaticResource SettingsCardStyle}"
+                        Visibility="Collapsed">
+                        <StackPanel Spacing="10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="任务栏呈现" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="底部模式下，岛可以真正变成任务栏的子窗口，并把开始按钮与应用图标排开、给小岛留出专属插槽。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="嵌入任务栏" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="随任务栏一起隐藏/显现，不被开始菜单盖住"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="DockEmbedToggle"
+                                    Grid.Column="1"
+                                    MinWidth="0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="DockEmbedToggle"
+                                    OffContent=""
+                                    OnContent=""
+                                    Toggled="DockEmbedToggle_Toggled" />
+                            </Grid>
+
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="排开任务栏图标" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="把小岛位置让出来：开始按钮和应用图标整体右移，任务栏背景保持满宽"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="DockSlotToggle"
+                                    Grid.Column="1"
+                                    MinWidth="0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="DockSlotToggle"
+                                    OffContent=""
+                                    OnContent=""
+                                    Toggled="DockSlotToggle_Toggled" />
+                            </Grid>
+
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="插槽宽度" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="图标被推开的距离（逻辑像素），约等于小岛宽度最贴合"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <NumberBox
+                                    x:Name="DockSlotWidthBox"
+                                    Grid.Column="1"
+                                    MinWidth="120"
+                                    VerticalAlignment="Center"
+                                    Minimum="0"
+                                    Maximum="800"
+                                    SmallChange="10"
+                                    SpinButtonPlacementMode="Compact"
+                                    ValueChanged="DockSlotWidthBox_ValueChanged" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel Spacing="4">
                             <TextBlock Text="水平对齐" />

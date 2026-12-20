@@ -130,15 +130,16 @@ public sealed partial class IslandWindow
             }
             var stroke = IslandStyle.CreateStroke(style, light);
             Border.Background = IslandStyle.CreateSurfaceFill(style, materialApplied, light);
-            Border.BorderBrush = stroke;
-            if (stroke != null) stroke.Opacity = _moving ? 0 : 1;
-            Border.BorderThickness = stroke == null ? new Thickness(0) : new Thickness(1);
-
             var highlight = IslandStyle.CreateTopHighlight(style, light);
             _highlight.Background = highlight;
             _highlight.Opacity = highlight == null || _moving ? 0 : 1;
+            Border.BorderBrush = stroke;
+            if (stroke != null) stroke.Opacity = _moving ? 0 : 1;
+            Border.BorderThickness = stroke == null ? new Thickness(0) : new Thickness(1);
             UpdateContour();
         }
+
+        private double RasterScale => Border.XamlRoot?.RasterizationScale ?? 1;
 
         public void SetRadius(double radius)
         {

@@ -274,6 +274,24 @@ public static class IslandStyle
     public static SolidColorBrush CreateMessageTextBrush(bool light)
         => new(Pick(light, MessageTextDark, MessageTextLight));
 
+    // ---- 岛体 HUD（音量 / 亮度提示的「浅色铺满」进度填充）----
+
+    /// <summary>深色岛上的中性填充：四分之一白，压在纯黑胶囊上是清楚的浅灰。</summary>
+    private static readonly Color HudFillDark = Color.FromArgb(64, 255, 255, 255);
+    /// <summary>浅色岛上的中性填充：同样一档的浅黑，不能是白（白字/白底会糊成一片）。</summary>
+    private static readonly Color HudFillLight = Color.FromArgb(52, 0, 0, 0);
+    /// <summary>插件给了强调色时的填充透出度：够醒目，又不至于把上面的白字压没。</summary>
+    private const byte HudAccentAlpha = 132;
+
+    /// <summary>
+    /// HUD 的进度填充色。没给强调色就用中性浅色 —— 这就是音量/亮度提示那条
+    /// 「背景浅色铺满」的观感；其他插件要自己的身份色时传 <see cref="IslandHudContent.AccentColor"/>。
+    /// </summary>
+    public static SolidColorBrush CreateHudFill(Color? accent, bool light)
+        => new(accent is { } color
+            ? Color.FromArgb(HudAccentAlpha, color.R, color.G, color.B)
+            : Pick(light, HudFillDark, HudFillLight));
+
     // ---- 文件投放卡片（岛体内部的小卡片，不参与点击形状，但圆角与配色必须和岛体同一套规则）----
 
     private const double AppleDropTileRadius = 16;

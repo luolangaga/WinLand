@@ -27,6 +27,9 @@ public sealed partial class OnboardingWindow : Window
 
     private const string PositionKey = "island.position";
     private const string HorizontalKey = "island.horizontal";
+    private const string BottomDockKey = "island.bottomDock";
+    private const string TaskbarSlotKey = "island.taskbarSlot";
+    private const string TaskbarSlotWidthKey = "island.taskbarSlotWidth";
     private const int RecommendCount = 4;
 
     private static readonly string[] StepTitles =
@@ -62,6 +65,8 @@ public sealed partial class OnboardingWindow : Window
     private ChoiceCard[] _autoStartCards = Array.Empty<ChoiceCard>();
 
     private bool _loading = true;
+    /// <summary>回填底部专属开关时用它挡住 Toggled/ValueChanged，避免把「显示状态」写成「用户操作」。</summary>
+    private bool _syncingDock;
     private int _step;
     private bool _recommendLoaded;
     private bool _installing;
@@ -114,6 +119,7 @@ public sealed partial class OnboardingWindow : Window
         UpdateAutoStartStatus(null);
 
         _loading = false;
+        UpdateDockOptions();
         ShowStep(0, animate: false);
 
         Closed += (_, _) =>
@@ -365,8 +371,59 @@ public sealed partial class OnboardingWindow : Window
     {
         if (_loading) return;
         _settings.Set(PositionKey, bottom ? "bottom" : "top");
+        if (bottom)
+        {
+            // 这张卡承诺的就是「嵌入任务栏」，所以第一次选到底部就把真嵌入与排开一起打开；
+            // 用户随后可在下面的两个开关里各自关掉。
+            _settings.Set(BottomDockKey, "embed");
+            _settings.Set(TaskbarSlotKey, true);
+        }
         SelectCard(_positionCards, bottom ? 1 : 0);
         RebuildHorizontalCards(_settings.Get(HorizontalKey, "center"));
+        UpdateDockOptions();
+    }
+
+    /// <summary>底部模式才显示「嵌入任务栏 / 排开任务栏图标 / 插槽宽度」，并回填当前设置。</summary>
+    private void UpdateDockOptions()
+    {
+        bool bottom = IsBottom();
+        DockOptionsCard.Visibility = bottom ? Visibility.Visible : Visibility.Collapsed;
+        if (!bottom) return;
+
+        _syncingDock = true;
+        try
+        {
+            string dock = _settings.Get(BottomDockKey, "overlay");
+            DockEmbedToggle.IsOn = string.Equals(dock, "embed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dock, "reserve", StringComparison.OrdinalIgnoreCase);
+            DockSlotToggle.IsOn = _settings.Get(TaskbarSlotKey, false);
+            DockSlotWidthBox.Value = _settings.Get(TaskbarSlotWidthKey, 190);
+            DockSlotWidthBox.IsEnabled = DockSlotToggle.IsOn;
+        }
+        finally
+        {
+            _syncingDock = false;
+        }
+    }
+
+    private void DockEmbedToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncingDock) return;
+        _settings.Set(BottomDockKey, DockEmbedToggle.IsOn ? "embed" : "overlay");
+    }
+
+    private void DockSlotToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncingDock) return;
+        _settings.Set(TaskbarSlotKey, DockSlotToggle.IsOn);
+        DockSlotWidthBox.IsEnabled = DockSlotToggle.IsOn;
+    }
+
+    private void DockSlotWidthBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading || _syncingDock) return;
+        if (double.IsNaN(args.NewValue)) return;
+        _settings.Set(TaskbarSlotWidthKey, (int)args.NewValue);
     }
 
     private void PickHorizontal(string value)

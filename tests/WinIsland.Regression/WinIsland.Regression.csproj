@@ -20,7 +20,10 @@
     <Compile Include="../../WinIsland/Core/Plugins/LwpInstaller.cs" Link="LwpInstaller.cs" />
     <Compile Include="../../WinIsland/Core/Plugins/PluginManifestReader.cs" Link="PluginManifestReader.cs" />
     <Compile Include="../../WinIsland/Island/IslandWindowKeys.cs" Link="IslandWindowKeys.cs" />
+    <Compile Include="../../WinIsland/Island/MotionCurve.cs" Link="MotionCurve.cs" />
+    <Compile Include="../../WinIsland/Island/TaskbarRecovery.cs" Link="TaskbarRecovery.cs" />
     <Compile Include="../../WinIsland/Island/QueueLayoutPolicy.cs" Link="QueueLayoutPolicy.cs" />
     <Compile Include="../../WinIsland/Core/MonitorLayout.cs" Link="MonitorLayout.cs" />
+    <Compile Include="../../WinIsland/Core/IslandRules.cs" Link="IslandRules.cs" />
   </ItemGroup>
 </Project>

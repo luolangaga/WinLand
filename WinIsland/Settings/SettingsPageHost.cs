@@ -43,4 +43,7 @@ public sealed partial class SettingsPageHost : Page
         if (available <= 0) return;
         ContentColumn.Width = available > MaxContentWidth ? MaxContentWidth : available;
     }
+
+    /// <summary>当前承载的页面元素（搜索跳转后要在它里面滚动定位）。</summary>
+    internal UIElement? PageContent => ContentColumn.Children.Count > 0 ? ContentColumn.Children[0] : null;
 }

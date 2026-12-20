@@ -9,6 +9,7 @@ internal static partial class Win32
     public const int GWL_EXSTYLE = -20;
 
     public const uint WS_POPUP = 0x8000_0000;
+    public const uint WS_CHILD = 0x4000_0000;
     public const uint WS_VISIBLE = 0x1000_0000;
 
     public const uint WS_EX_TOOLWINDOW = 0x0000_0080;
@@ -367,6 +368,14 @@ internal static partial class Win32
     /// </summary>
     public static void MakeIslandStyle(nint hwnd, bool noActivate = true)
     {
+        // 真嵌入态（岛是任务栏的子窗口）：绝不能写回 WS_POPUP / TOPMOST，
+        // 否则 SetParent 的成果当场被毁。路由到子窗口样式。
+        if (IsChildMode(hwnd))
+        {
+            MakeEmbeddedChildStyle(hwnd, noActivate);
+            return;
+        }
+
         SetWindowLongPtr(hwnd, GWL_STYLE, unchecked((nint)(WS_POPUP | WS_VISIBLE)));
 
         var ex = (uint)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -396,6 +405,90 @@ internal static partial class Win32
     /// 三层白边防护与 alpha 合成对覆盖窗同样必要，所以共用同一份实现，只是名字点明用途。
     /// </summary>
     public static void MakeOverlayStyle(nint hwnd) => MakeIslandStyle(hwnd);
+
+    // ---- 真嵌入（Deskband11 式）：岛窗口成为任务栏的亲儿子 ----
+    // 机制抄自 airtaxi/Deskband11Lib（MIT）：SetParent 进 Shell_TrayWnd / Shell_SecondaryTrayWnd，
+    // 改 WS_CHILD、按任务栏客户区坐标落位、Z 序压在 explorer 的 XAML 桥之上。
+    // 岛因此随任务栏自动隐藏/显现、不再需要置顶自愈，也不会被开始菜单/搜索浮层盖住。
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nint SetParent(nint hWndChild, nint hWndNewParent);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetParent(nint hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindow(nint hWnd);
+
+    private const uint GW_CHILD = 5;
+    private const uint GW_HWNDNEXT = 2;
+    private const uint SWP_NOZORDER = 0x0004;
+
+    /// <summary>当前处于「任务栏子窗口」模式的 HWND（0 = 没有）。样式守卫据此放行 WS_CHILD。</summary>
+    private static nint _childModeHwnd;
+
+    public static bool IsChildMode(nint hwnd) => hwnd != nint.Zero && _childModeHwnd == hwnd;
+
+    /// <summary>
+    /// 切换子窗口模式标记。**必须在 SetParent 之前调用**：SetParent 自己会发 WM_STYLECHANGING，
+    /// 样式守卫得先知道这次是要 WS_CHILD 而不是把它掰回 WS_POPUP。
+    /// </summary>
+    public static void SetChildMode(nint hwnd, bool child)
+    {
+        if (child) _childModeHwnd = hwnd;
+        else if (_childModeHwnd == hwnd) _childModeHwnd = nint.Zero;
+    }
+
+    /// <summary>
+    /// 子窗口版「岛体样式」：WS_CHILD 取代 WS_POPUP，去掉 TOPMOST（子窗口的层叠由任务栏管），
+    /// 其余白边防护（无边框扩展样式、类背景画刷、DWM alpha、无描边）与顶层版完全一致。
+    /// </summary>
+    public static void MakeEmbeddedChildStyle(nint hwnd, bool noActivate = true)
+    {
+        var style = (uint)GetWindowLongPtr(hwnd, GWL_STYLE);
+        style &= ~(WS_POPUP | FrameStyleMask);
+        style |= WS_CHILD | WS_VISIBLE;
+        SetWindowLongPtr(hwnd, GWL_STYLE, (nint)style);
+
+        var ex = (uint)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        ex &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE | WS_EX_TOPMOST);
+        ex |= WS_EX_TOOLWINDOW;
+        if (noActivate) ex |= WS_EX_NOACTIVATE;
+        else ex &= ~WS_EX_NOACTIVATE;
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
+
+        ClearWindowBackgroundBrush(hwnd);
+
+        // 子窗口不做 HWND_TOPMOST（那会把它甩出任务栏的子窗口链）；NOZORDER + FRAMECHANGED
+        SetWindowPos(hwnd, nint.Zero, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+
+        EnableWindowAlpha(hwnd);
+        RemoveDwmBorder(hwnd);
+    }
+
+    /// <summary>
+    /// 把岛保持在任务栏子窗口 Z 序的最上层（explorer 的 XAML 内容桥之上）。
+    /// 只在「有 explorer 自己的可见兄弟窗口压在我们上面」时才动 Z 序 —— 否则每次心跳都
+    /// SetWindowPos 会无谓地闪烁。抄自 Deskband11Lib 的 EnsureAboveTaskbarContent。
+    /// </summary>
+    public static void EnsureChildAboveTaskbarContent(nint hwnd, nint taskbar)
+    {
+        if (taskbar == nint.Zero || GetParent(hwnd) != taskbar) return;
+
+        GetWindowThreadProcessId(taskbar, out uint shellPid);
+        for (var sib = GetWindow(taskbar, GW_CHILD); sib != nint.Zero && sib != hwnd; sib = GetWindow(sib, GW_HWNDNEXT))
+        {
+            if (!IsWindowVisible(sib)) continue;
+            GetWindowThreadProcessId(sib, out uint pid);
+            if (pid != shellPid) continue;   // 别的嵌入者（另一个 deskband）不算压住我们
+
+            // HWND_TOP(0)：升到子窗口链顶端，不动位置/尺寸
+            SetWindowPos(hwnd, nint.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            return;
+        }
+    }
 
     // ---- 临时可激活（输入会话用）：默认 NOACTIVATE 不变，只在用户点到文本输入控件时短暂放开 ----
 
@@ -876,7 +969,7 @@ internal static partial class Win32
     public const int SliverPx = 8;
 
     /// <summary>主任务栏条带：停靠矩形（物理像素）+ 是否真的显示在屏幕上 + 托盘区左边界（0 = 没量到）。</summary>
-    public readonly record struct TaskbarStrip(RECT Docked, bool Visible, int TrayLeft);
+    public readonly record struct TaskbarStrip(RECT Docked, bool Visible, int TrayLeft, nint Handle);
 
     private const uint ABM_GETTASKBARPOS = 5;
     private const uint GW_HWNDPREV = 3;
@@ -962,7 +1055,7 @@ internal static partial class Win32
         else
             docked = live;
 
-        return new TaskbarStrip(docked, visible, trayLeft);
+        return new TaskbarStrip(docked, visible, trayLeft, tray);
     }
 
     /// <summary>
@@ -1077,6 +1170,107 @@ internal static partial class Win32
         return false;
     }
 
+    // ---- 前台应用快照（岛体规则的条件：进程 / 标题 / 窗口类 / 最大化）----
+
+    /// <summary>前台应用的一帧快照。物理像素、窗口句柄都是即时值，不做缓存。</summary>
+    public readonly record struct ForegroundApp(
+        nint Handle,
+        uint ProcessId,
+        string Path,
+        string Name,
+        string Title,
+        string ClassName,
+        bool Maximized);
+
+    /// <summary>
+    /// 取前台应用信息。前台是本进程窗口、桌面/任务栏、不可见/最小化时返回 null
+    /// （规则因此不会因为「用户正在设置页里调规则」而误命中）。
+    /// </summary>
+    public static ForegroundApp? GetForegroundApp()
+    {
+        var fg = GetForegroundWindow();
+        if (fg == nint.Zero || !IsWindowVisible(fg) || IsIconic(fg)) return null;
+
+        var content = ResolveContentWindow(fg);
+        GetWindowThreadProcessId(content, out uint pid);
+        if (pid == 0 || pid == (uint)Environment.ProcessId) return null;
+
+        string path = ProcessImagePath(pid);
+        string title = GetWindowTitle(fg);
+        if (title.Length == 0 && content != fg) title = GetWindowTitle(content);
+
+        return new ForegroundApp(
+            fg,
+            pid,
+            path,
+            Path.GetFileName(path),
+            title,
+            GetWindowClassName(content),
+            IsZoomed(fg));
+    }
+
+    /// <summary>
+    /// UWP 的 ApplicationFrameWindow 只是宿主，真正的应用进程在子窗口
+    /// （Windows.UI.Core.CoreWindow）里 —— 不剥掉这一层，所有 UWP 应用都会匹配成
+    /// ApplicationFrameHost.exe。找不到内容窗就退回外框本身。
+    /// </summary>
+    private static nint ResolveContentWindow(nint hwnd)
+    {
+        if (!string.Equals(GetWindowClassName(hwnd), "ApplicationFrameWindow", StringComparison.Ordinal))
+            return hwnd;
+
+        nint child = nint.Zero;
+        while ((child = FindWindowEx(hwnd, child, "Windows.UI.Core.CoreWindow", null)) != nint.Zero)
+        {
+            if (IsWindowVisible(child)) return child;
+        }
+        return hwnd;
+    }
+
+    /// <summary>进程完整映像路径；权限不足/进程已退出时返回空串。</summary>
+    private static string ProcessImagePath(uint pid)
+    {
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == nint.Zero) return "";
+        try
+        {
+            var buffer = new char[1024];
+            uint length = (uint)buffer.Length;
+            return QueryFullProcessImageName(handle, 0, buffer, ref length)
+                ? new string(buffer, 0, (int)length)
+                : "";
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    /// <summary>窗口标题（空标题返回空串）。</summary>
+    public static string GetWindowTitle(nint hwnd)
+    {
+        if (hwnd == nint.Zero) return "";
+        var buffer = new char[512];
+        int length = GetWindowText(hwnd, buffer, buffer.Length);
+        return length > 0 ? new string(buffer, 0, length) : "";
+    }
+
+    /// <summary>窗口类名（取不到返回空串）。</summary>
+    public static string GetWindowClassName(nint hwnd)
+    {
+        if (hwnd == nint.Zero) return "";
+        var buffer = new char[128];
+        int length = GetClassName(hwnd, buffer, buffer.Length);
+        return length > 0 ? new string(buffer, 0, length) : "";
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowTextW")]
+    private static extern int GetWindowText(nint hWnd, [Out] char[] lpString, int nMaxCount);
+
     // ---- 样式守卫：AppWindow/presenter 会反复把 WS_DLGFRAME/WS_SYSMENU 写回 GWL_STYLE（白描边），
     // 子类化拦截 WM_STYLECHANGING，从根上过滤掉边框样式位 ----
 
@@ -1152,7 +1346,16 @@ internal static partial class Win32
             // STYLESTRUCT { uint styleOld; uint styleNew; }
             uint* styleNew = (uint*)(lParam + sizeof(uint));
             *styleNew &= ~FrameStyleMask;
-            *styleNew |= WS_POPUP;
+            if (IsChildMode(hWnd))
+            {
+                // 真嵌入态：岛是任务栏的子窗口，守卫反过来保住 WS_CHILD、挡住 WS_POPUP
+                *styleNew &= ~WS_POPUP;
+                *styleNew |= WS_CHILD;
+            }
+            else
+            {
+                *styleNew |= WS_POPUP;
+            }
         }
         // 拦截 WM_SYSCOMMAND/SC_CLOSE：窗口在「输入会话」里会短暂可激活，Alt+F4 就会落到
         // 岛/聚光卡上 —— 它们既没有系统菜单也不该被键盘手势关掉（程序自己的关闭走 WM_CLOSE，
@@ -1167,11 +1370,10 @@ internal static partial class Win32
             var result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
             if (result == HTCLIENT)
             {
-                int x = (short)(lParam & 0xFFFF);
-                int y = (short)((lParam >> 16) & 0xFFFF);
-                ScreenToClient(hWnd, ref x, ref y);
+                var point = new POINT { X = (short)(lParam & 0xFFFF), Y = (short)((lParam >> 16) & 0xFFFF) };
+                if (!ScreenToClient(hWnd, ref point)) return result;
                 var rgn = _hitRgn;
-                if (rgn != nint.Zero && !PtInRegion(rgn, x, y))
+                if (rgn != nint.Zero && !PtInRegion(rgn, point.X, point.Y))
                     return HTTRANSPARENT;
             }
             return result;
@@ -1180,7 +1382,8 @@ internal static partial class Win32
     }
 
     [LibraryImport("user32.dll")]
-    private static partial nint ScreenToClient(nint hWnd, ref int x, ref int y);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ScreenToClient(nint hWnd, ref POINT point);
 
     /// <summary>安装样式守卫，永久阻止任何代码给窗口加回边框样式。</summary>
     public static void InstallStyleGuard(nint hwnd) => SetWindowSubclass(hwnd, _styleGuardProc, 0x15AD, 0);

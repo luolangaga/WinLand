@@ -59,7 +59,8 @@ internal sealed class ChoiceCard
         {
             Style = (Style)Application.Current.Resources["ChoiceCardStyle"],
             Content = content,
-            MinHeight = diagram == null ? 92 : 140,
+            // 无示意图的卡片只有标题 + 说明：说明在窄对话框里会折成两行，92 会被裁掉最后一行
+            MinHeight = diagram == null ? 104 : 140,
         };
         AutomationProperties.SetAutomationId(_root, automationId);
         AutomationProperties.SetName(_root, title);

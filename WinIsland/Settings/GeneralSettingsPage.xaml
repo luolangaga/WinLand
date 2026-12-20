@@ -7,6 +7,36 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <UserControl.Resources>
+        <!-- 卡片里的一行设置：左标题+说明，右控件。组内多条用发丝线分隔，和 Win11 设置同一套排版。 -->
+        <Style x:Key="SettingsRowGrid" TargetType="Grid">
+            <Setter Property="ColumnSpacing" Value="16" />
+            <Setter Property="Margin" Value="0,10" />
+        </Style>
+        <Style x:Key="SettingsRowDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Opacity" Value="0.6" />
+        </Style>
+        <Style x:Key="SettingsRowHint" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="SettingsValueText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinWidth" Value="50" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="IsTabStop" Value="False" />
+        </Style>
+        <Style x:Key="SliderBox" TargetType="Slider">
+            <Setter Property="Width" Value="180" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
     <StackPanel Spacing="8">
         <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="通用" />
         <TextBlock
@@ -15,16 +45,13 @@
             Style="{StaticResource CaptionTextBlockStyle}"
             Text="外观、位置与交互，按你的方式运行。" />
 
+        <!-- ================= 外观与材质 ================= -->
         <TextBlock Style="{StaticResource SettingsSectionHeadingStyle}" Text="外观与材质" />
 
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="外观风格" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Apple 灵动岛：纯黑胶囊；Windows Fluent：系统材质与更小的圆角"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="Apple 灵动岛：纯黑胶囊；Windows Fluent：系统材质与更小的圆角" />
                 <Grid x:Name="StyleCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
@@ -32,248 +59,238 @@
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="Fluent 材质" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="仅 Windows Fluent 风格生效；不支持的系统自动回退纯色"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="仅 Windows Fluent 风格生效；不支持的系统自动回退纯色" />
                 <Grid x:Name="MaterialCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="4">
                 <TextBlock Text="外观微调" />
-                <Grid ColumnSpacing="16">
+                <Grid Style="{StaticResource SettingsRowGrid}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="圆角比例 (%)" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="100% 为风格默认圆角；同时作用于岛体、展开队列与聚光卡"
-                            TextWrapping="Wrap" />
+                        <TextBlock Text="圆角比例" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="100% 为风格默认圆角；同时作用于岛体、展开队列与聚光卡" />
                     </StackPanel>
-                    <Slider
- AutomationProperties.AutomationId="RadiusSlider"                        x:Name="RadiusSlider"
-                        Grid.Column="1"
-                        Width="200"
-                        Maximum="200"
-                        Minimum="0"
-                        StepFrequency="5"
-                        VerticalAlignment="Center"
-                        ValueChanged="RadiusSlider_ValueChanged" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="RadiusSlider"
+                            AutomationProperties.AutomationId="RadiusSlider"
+                            Maximum="200"
+                            Minimum="0"
+                            StepFrequency="5"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="RadiusSlider_ValueChanged" />
+                        <TextBlock x:Name="RadiusValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
                 </Grid>
-                <Grid ColumnSpacing="16">
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="不透明度 (%)" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="作用于岛体、展开队列与聚光卡；Fluent 系统材质本身不随此调淡（材质由系统绘制）"
-                            TextWrapping="Wrap" />
+                        <TextBlock Text="不透明度" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="作用于岛体、展开队列与聚光卡；系统材质本身不随此调淡" />
                     </StackPanel>
-                    <Slider
- AutomationProperties.AutomationId="OpacitySlider"                        x:Name="OpacitySlider"
-                        Grid.Column="1"
-                        Width="200"
-                        Maximum="100"
-                        Minimum="10"
-                        StepFrequency="5"
-                        VerticalAlignment="Center"
-                        ValueChanged="OpacitySlider_ValueChanged" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="OpacitySlider"
+                            AutomationProperties.AutomationId="OpacitySlider"
+                            Maximum="100"
+                            Minimum="10"
+                            StepFrequency="5"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="OpacitySlider_ValueChanged" />
+                        <TextBlock x:Name="OpacityValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
                 </Grid>
             </StackPanel>
         </Border>
 
+        <!-- ================= 日常交互 ================= -->
         <TextBlock Style="{StaticResource SettingsSectionHeadingStyle}" Text="日常交互" />
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="显示灵动岛" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="在屏幕中央（顶部或底部）显示悬浮胶囊"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch
- AutomationProperties.AutomationId="VisibleToggle"                    x:Name="VisibleToggle"
-                    Grid.Column="1"
-                    MinWidth="0"
-                    VerticalAlignment="Center"
-                    OffContent=""
-                    OnContent=""
-                    Toggled="VisibleToggle_Toggled" />
-            </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="显示与空置" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="显示灵动岛" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="在屏幕中央（顶部或底部）显示悬浮胶囊" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="VisibleToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="VisibleToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="VisibleToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="空闲时隐藏" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="没有任何内容时自动隐藏胶囊" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="HideIdleToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="HideIdleToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="HideIdleToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="空闲时贴边隐藏" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="缩成屏幕边缘的一小条，鼠标靠近时重新唤出" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="IdleEdgeToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="IdleEdgeToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="IdleEdgeToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="显示活动岛数量" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="有多个活动岛时，在主岛旁显示数字圆点（包含未显示的队列卡片）" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="ActivityCountToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="ActivityCountToggle"
+                        AutomationProperties.Name="显示活动岛数量"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="ActivityCountToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+            </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <ToggleSwitch x:Name="IdleEdgeToggle" Header="空闲时贴边隐藏（靠近屏幕边缘唤出）" Toggled="IdleEdgeToggle_Toggled" />
-        </Border>
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="空闲时隐藏" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="没有任何内容时自动隐藏胶囊"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch
- AutomationProperties.AutomationId="HideIdleToggle"                    x:Name="HideIdleToggle"
-                    Grid.Column="1"
-                    MinWidth="0"
-                    VerticalAlignment="Center"
-                    OffContent=""
-                    OnContent=""
-                    Toggled="HideIdleToggle_Toggled" />
-            </Grid>
-        </Border>
-
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="活动岛数量" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="有多个活动岛时，在主岛旁显示数字圆点（包含未显示的队列卡片）"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch x:Name="ActivityCountToggle"
-                              Grid.Column="1" MinWidth="0" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="ActivityCountToggle"
-                              AutomationProperties.Name="显示活动岛数量"
-                              OffContent="" OnContent=""
-                              Toggled="ActivityCountToggle_Toggled" />
-            </Grid>
-        </Border>
-
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="悬停展开" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="鼠标停在岛上就展开；关掉后改为点击岛体（或触控轻点）展开，点岛外收起"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch
- AutomationProperties.AutomationId="HoverExpandToggle"                    x:Name="HoverExpandToggle"
-                    Grid.Column="1"
-                    MinWidth="0"
-                    VerticalAlignment="Center"
-                    OffContent=""
-                    OnContent=""
-                    Toggled="HoverExpandToggle_Toggled" />
-            </Grid>
-        </Border>
-
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="悬停展开延迟" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="鼠标只是从岛边扫过时不展开：停在岛上满这么久才展开 (ms)"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <Slider
- AutomationProperties.AutomationId="HoverDelaySlider"                    x:Name="HoverDelaySlider"
-                    Grid.Column="1"
-                    Width="200"
-                    Maximum="600"
-                    Minimum="0"
-                    StepFrequency="50"
-                    VerticalAlignment="Center"
-                    ValueChanged="HoverDelaySlider_ValueChanged" />
-            </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="悬停与动效" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="悬停展开" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="鼠标停在岛上就展开；关掉后改为点击岛体（或触控轻点）展开，点岛外收起" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="HoverExpandToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="HoverExpandToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="HoverExpandToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="悬停展开延迟" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="鼠标只是从岛边扫过时不展开：停在岛上满这么久才展开" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="HoverDelaySlider"
+                            AutomationProperties.AutomationId="HoverDelaySlider"
+                            Maximum="600"
+                            Minimum="0"
+                            StepFrequency="50"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="HoverDelaySlider_ValueChanged" />
+                        <TextBlock x:Name="HoverDelayValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="展开回弹" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="展开时轻盈回弹，收起时平稳缓出；关闭后使用柔和的缓出动画" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="BounceToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="BounceToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="BounceToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="文件投放" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="把文件、文件夹、文本拖到岛上时展开成一排投放卡片，松手执行对应动作" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="DropToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="DropToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="DropToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+            </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="展开回弹" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="展开时轻盈回弹，收起时平稳缓出；关闭后使用柔和的缓出动画"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch
- AutomationProperties.AutomationId="BounceToggle"                    x:Name="BounceToggle"
-                    Grid.Column="1"
-                    MinWidth="0"
-                    VerticalAlignment="Center"
-                    OffContent=""
-                    OnContent=""
-                    Toggled="BounceToggle_Toggled" />
-            </Grid>
-        </Border>
-
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="文件投放" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="把文件/文件夹拖到岛上时展开成一排投放卡片，松手执行对应动作"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <ToggleSwitch
- AutomationProperties.AutomationId="DropToggle"                    x:Name="DropToggle"
-                    Grid.Column="1"
-                    MinWidth="0"
-                    VerticalAlignment="Center"
-                    OffContent=""
-                    OnContent=""
-                    Toggled="DropToggle_Toggled" />
-            </Grid>
-        </Border>
-
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
+            <Grid Style="{StaticResource SettingsRowGrid}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -282,10 +299,8 @@
                     <TextBlock Text="勿扰" />
                     <TextBlock
                         x:Name="QuietHint"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="静默期间不弹临时消息、也不因新活动自动现身；消息照样记进历史"
-                        TextWrapping="Wrap" />
+                        Style="{StaticResource SettingsRowHint}"
+                        Text="静默期间不弹临时消息、也不因新活动自动现身；消息照样记进历史" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ComboBox
@@ -308,132 +323,99 @@
             </Grid>
         </Border>
 
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="手动位置" />
-                    <TextBlock
-                        x:Name="DragPlacementHint"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="按住 Alt 再拖岛体（或按住中键拖动）可以把它摆到任意位置；改了位置/对齐设置会自动回到自动落位"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <Button
-                    x:Name="ResetPlacementButton"
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="ResetPlacementButton"
-                    Click="ResetPlacement_Click"
-                    Content="恢复自动对齐"
-                    IsEnabled="False" />
-            </Grid>
-        </Border>
-
+        <!-- ================= 全屏与缩放 ================= -->
         <TextBlock Style="{StaticResource SettingsSectionHeadingStyle}" Text="全屏与缩放" />
 
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="全屏应用时" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="游戏、视频等全屏软件占满屏幕时灵动岛怎么办：隐藏岛体并在屏幕边缘留一条小色条（鼠标靠近即展开）、完全隐藏，或照常显示"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="游戏、视频等全屏软件占满屏幕时灵动岛怎么办" />
                 <Grid x:Name="FullscreenCards" Margin="0,8,0,0" />
+                <TextBlock
+                    Margin="0,6,0,0"
+                    Style="{StaticResource SettingsRowHint}"
+                    Text="这三张卡只管「全屏」这一种情况。想按打开哪个软件、是否在放歌、时间段自动切换，去左侧「岛体规则」加一条规则。" />
             </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="12">
-                <TextBlock Text="界面缩放 (%)" />
-                <Grid ColumnSpacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="界面缩放" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="灵动岛" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="活动、展开队列、消息、投放面板的整体大小"
-                            TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="活动、展开队列、消息、投放面板的整体大小" />
                     </StackPanel>
-                    <Slider
- AutomationProperties.AutomationId="ScaleIslandSlider"                        x:Name="ScaleIslandSlider"
-                        Grid.Column="1"
-                        Width="200"
-                        Maximum="200"
-                        Minimum="50"
-                        StepFrequency="5"
-                        VerticalAlignment="Center"
-                        ValueChanged="ScaleSlider_ValueChanged" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="ScaleIslandSlider"
+                            AutomationProperties.AutomationId="ScaleIslandSlider"
+                            Maximum="200"
+                            Minimum="50"
+                            StepFrequency="5"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="ScaleSlider_ValueChanged" />
+                        <TextBlock x:Name="ScaleIslandValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
                 </Grid>
-                <Grid ColumnSpacing="16">
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="空闲小岛" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="没有活动时那颗小胶囊的大小"
-                            TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="没有活动时那颗小胶囊的大小" />
                     </StackPanel>
-                    <Slider
- AutomationProperties.AutomationId="ScaleIdleSlider"                        x:Name="ScaleIdleSlider"
-                        Grid.Column="1"
-                        Width="200"
-                        Maximum="200"
-                        Minimum="50"
-                        StepFrequency="5"
-                        VerticalAlignment="Center"
-                        ValueChanged="ScaleSlider_ValueChanged" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="ScaleIdleSlider"
+                            AutomationProperties.AutomationId="ScaleIdleSlider"
+                            Maximum="200"
+                            Minimum="50"
+                            StepFrequency="5"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="ScaleSlider_ValueChanged" />
+                        <TextBlock x:Name="ScaleIdleValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
                 </Grid>
-                <Grid ColumnSpacing="16">
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="全屏小色条" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="全屏应用时贴在屏幕边缘的色条大小"
-                            TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="全屏应用时贴在屏幕边缘的色条大小" />
                     </StackPanel>
-                    <Slider
- AutomationProperties.AutomationId="ScaleStripSlider"                        x:Name="ScaleStripSlider"
-                        Grid.Column="1"
-                        Width="200"
-                        Maximum="200"
-                        Minimum="50"
-                        StepFrequency="5"
-                        VerticalAlignment="Center"
-                        ValueChanged="ScaleSlider_ValueChanged" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="ScaleStripSlider"
+                            AutomationProperties.AutomationId="ScaleStripSlider"
+                            Maximum="200"
+                            Minimum="50"
+                            StepFrequency="5"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="ScaleSlider_ValueChanged" />
+                        <TextBlock x:Name="ScaleStripValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
                 </Grid>
             </StackPanel>
         </Border>
 
+        <!-- ================= 位置与屏幕 ================= -->
         <TextBlock Style="{StaticResource SettingsSectionHeadingStyle}" Text="位置与屏幕" />
 
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="显示器" />
-                <TextBlock
-                    x:Name="DisplayHint"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="岛锚定在哪块屏幕：跟随鼠标光标，或固定某一台。多屏热插拔时会自动重新定位"
-                    TextWrapping="Wrap" />
+                <TextBlock x:Name="DisplayHint" Style="{StaticResource SettingsRowHint}" Text="岛锚定在哪块屏幕：跟随鼠标光标，或固定某一台。多屏热插拔时会自动重新定位" />
                 <Grid x:Name="DisplayCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
@@ -441,11 +423,7 @@
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="位置" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="贴屏幕顶部，或嵌进底部任务栏（展开向上生长，队列排到岛体上方）"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="贴屏幕顶部，或嵌进底部任务栏（展开向上生长，队列排到岛体上方）" />
                 <Grid x:Name="PositionCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
@@ -453,101 +431,173 @@
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="水平对齐" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="岛在屏幕上横向贴哪一边；嵌入任务栏时会自动落在任务栏的空闲段里"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="岛在屏幕上横向贴哪一边；嵌入任务栏时会自动落在任务栏的空闲段里" />
                 <Grid x:Name="HorizontalCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock x:Name="OffsetTitle" Text="顶部偏移" />
-                    <TextBlock
-                        x:Name="OffsetHint"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="灵动岛距离屏幕顶部的距离 (px)"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <Slider
- AutomationProperties.AutomationId="OffsetSlider"                    x:Name="OffsetSlider"
-                    Grid.Column="1"
-                    Width="200"
-                    Maximum="2000"
-                    Minimum="-2000"
-                    StepFrequency="2"
-                    VerticalAlignment="Center"
-                    ValueChanged="OffsetSlider_ValueChanged" />
-            </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="位置微调" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="OffsetTitle" Text="顶部偏移" />
+                        <TextBlock x:Name="OffsetHint" Style="{StaticResource SettingsRowHint}" Text="灵动岛距离屏幕顶部的距离" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="OffsetSlider"
+                            AutomationProperties.AutomationId="OffsetSlider"
+                            Maximum="2000"
+                            Minimum="-2000"
+                            StepFrequency="2"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="OffsetSlider_ValueChanged" />
+                        <TextBlock x:Name="OffsetValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="水平偏移" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="在上面对齐落点上再左右微调：负值向左、正值向右" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Slider
+                            x:Name="HorizontalOffsetSlider"
+                            AutomationProperties.AutomationId="HorizontalOffsetSlider"
+                            Maximum="4000"
+                            Minimum="-4000"
+                            StepFrequency="2"
+                            Style="{StaticResource SliderBox}"
+                            ValueChanged="HorizontalOffsetSlider_ValueChanged" />
+                        <TextBlock x:Name="HorizontalOffsetValue" Style="{StaticResource SettingsValueText}" />
+                    </StackPanel>
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="手动位置" />
+                        <TextBlock
+                            x:Name="DragPlacementHint"
+                            Style="{StaticResource SettingsRowHint}"
+                            Text="按住 Alt 再拖岛体（或按住中键拖动）可以把它摆到任意位置；改了位置/对齐设置会自动回到自动落位" />
+                    </StackPanel>
+                    <Button
+                        x:Name="ResetPlacementButton"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="ResetPlacementButton"
+                        Click="ResetPlacement_Click"
+                        Content="恢复自动对齐"
+                        IsEnabled="False" />
+                </Grid>
+            </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="水平偏移" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="在上面对齐落点上再左右微调：负值向左、正值向右 (px)"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <Slider
- AutomationProperties.AutomationId="HorizontalOffsetSlider"                    x:Name="HorizontalOffsetSlider"
-                    Grid.Column="1"
-                    Width="200"
-                    Maximum="4000"
-                    Minimum="-4000"
-                    StepFrequency="2"
-                    VerticalAlignment="Center"
-                    ValueChanged="HorizontalOffsetSlider_ValueChanged" />
-            </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="任务栏" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="真嵌入任务栏" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="把小岛变成任务栏的子窗口：随任务栏一起隐藏/显现，不再被开始菜单/搜索盖住。仅底部位置生效；展开、消息、投放时自动弹出为悬浮层，结束后重新嵌入。" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="EmbedToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="EmbedToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="EmbedToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="排开任务栏图标" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="注入自带 helper 到 explorer，把开始按钮和应用图标推开、给岛体留出专属插槽，任务栏背景保持满宽。不依赖 Windhawk；关闭或退出即还原。" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="SlotToggle"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        AutomationProperties.AutomationId="SlotToggle"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="SlotToggle_Toggled"
+                        VerticalAlignment="Center" />
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="插槽宽度" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="图标被推开的距离（逻辑像素），约等于小岛紧凑态宽度时最贴合" />
+                    </StackPanel>
+                    <NumberBox
+                        x:Name="SlotWidthBox"
+                        Grid.Column="1"
+                        MinWidth="120"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="SlotWidthBox"
+                        Minimum="0"
+                        Maximum="800"
+                        SmallChange="10"
+                        SpinButtonPlacementMode="Compact"
+                        ValueChanged="SlotWidthBox_ValueChanged" />
+                </Grid>
+            </StackPanel>
         </Border>
 
+        <!-- ================= 启动与引导 ================= -->
         <TextBlock Style="{StaticResource SettingsSectionHeadingStyle}" Text="启动与引导" />
 
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="4">
                 <TextBlock Text="开机自启动" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="普通权限：登录后直接启动；管理员权限：创建「最高权限运行」的登录计划任务（设置时会弹一次 UAC 确认）"
-                    TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource SettingsRowHint}" Text="普通权限：登录后直接启动；管理员权限：创建「最高权限运行」的登录计划任务（设置时会弹一次 UAC 确认）" />
                 <TextBlock
                     x:Name="AutoStartStatus"
                     Margin="0,4,0,0"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    TextWrapping="Wrap" />
+                    Style="{StaticResource SettingsRowHint}" />
                 <Grid x:Name="AutoStartCards" Margin="0,8,0,0" />
             </StackPanel>
         </Border>
 
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid ColumnSpacing="16">
+            <Grid Style="{StaticResource SettingsRowGrid}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="新手引导" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="重新查看位置、外观、自启、推荐插件与系统托盘的介绍"
-                        TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource SettingsRowHint}" Text="重新查看位置、外观、自启、推荐插件与系统托盘的介绍" />
                 </StackPanel>
                 <Button
                     Grid.Column="1"

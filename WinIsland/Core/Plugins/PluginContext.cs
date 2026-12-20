@@ -2,7 +2,7 @@ using WinIsland.Core;
 
 namespace WinIsland.Core.Plugins;
 
-internal sealed class PluginContext : IPluginContext, IPluginHostServices, IPluginBus
+internal sealed class PluginContext : IPluginContext, IPluginHostServices, IPluginBus, IIslandHud
 {
     private readonly PluginInstance _owner;
     private readonly PluginScope _scope;
@@ -33,6 +33,11 @@ internal sealed class PluginContext : IPluginContext, IPluginHostServices, IPlug
 
     public IDisposable Subscribe(string topic, Action<IslandBusMessage> handler)
         => _bus.Subscribe(topic, handler);
+
+    // IIslandHud（宿主 2.7）：HUD 是临时内容的一种，作用域回收、线程编组都复用岛体那条通道。
+    public void Show(IslandHudContent content) => _island.ShowHud(content);
+
+    public void Dismiss() => _island.DismissHud();
 
     public PluginManifest Manifest => _manifest;
 
