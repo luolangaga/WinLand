@@ -216,8 +216,9 @@ public sealed partial class IslandWindow
         _dropVelocity = 0;
 
         // 投放面板与展开队列不能共存：队列排到岛体外面，会把面板顶出点击形状
-        TeardownQueue();
         _expanded = false;
+        ResetExpandedQueueTransientState();
+        TeardownQueue();
         ClearTouchExpand();
 
         _dropView = new DropStripView(_style, _materialApplied, _light);

@@ -213,6 +213,7 @@ public sealed partial class IslandWindow
         }
 
         bool wantExpand = _hover || _touchExpand;
+        bool openingQueue = wantExpand && !_expanded;
         // 展开显示主卡、收起显示小岛常驻那张：此刻 _expanded 可能还是旧值，显式按意图挑。
         var live = wantExpand ? MainLive : CompactLive;
 
@@ -266,6 +267,7 @@ public sealed partial class IslandWindow
             else SwapContent(live.MorphView.View, animate: true);
             if (wantExpand)
             {
+                if (openingQueue && ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
                 _expanded = true;
                 AnimateIslandSize(ExpandedMainSize(), ExpandDuration);
                 ApplyCornerRadius(live.ExpandedSize.Height, expanded: true);
@@ -288,6 +290,7 @@ public sealed partial class IslandWindow
         {
             if (wantExpand && live.ExpandedContent != null)
             {
+                if (openingQueue && ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
                 _expanded = true;
                 if (tempCard) SwapContentForTempCard(live.ExpandedContent);
                 else SwapContent(live.ExpandedContent, animate: true);
@@ -530,7 +533,7 @@ public sealed partial class IslandWindow
             int anchorIndex = nextStart + visible - 1;
             _tailIndex = anchorIndex;
             _tailOwner = nextPage == 0 ? null : queue[anchorIndex].Owner;
-            _settings.Set(QueueTailKey, _tailOwner ?? "");
+            if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, _tailOwner ?? "");
 
             for (int s = 0; s < visible; s++)
             {
@@ -546,7 +549,7 @@ public sealed partial class IslandWindow
             _tailIndex = nextTail;
             _pageIndex = nextTail / visible;
             _tailOwner = queue[nextTail].Owner;
-            _settings.Set(QueueTailKey, _tailOwner);
+            if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, _tailOwner);
 
             changes.Add((visible - 1, queue[nextTail]));
         }
@@ -855,6 +858,7 @@ public sealed partial class IslandWindow
         // 脱离保持屏幕位置不变，展开动画从原处继续；收起后由看门狗重新嵌入。
         if (_embedded) DetachFromTaskbar("expanded");
 
+        if (ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
         _expanded = true;
         // 临时消息显示期间也允许展开：消息改挂队列首卡，主岛让给活动内容（收起后消息回主岛）
         bool tempCard = _tempContent != null;

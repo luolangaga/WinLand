@@ -1330,10 +1330,15 @@ public sealed partial class IslandWindow
         if (!key.StartsWith("island.", StringComparison.Ordinal)) return;
 
         if (key is QueueLayoutPolicy.FitContentKey or QueueLayoutPolicy.HeightLimitKey
-            or QueueLayoutPolicy.PageModeKey or QueueLayoutPolicy.IndicatorModeKey)
+            or QueueLayoutPolicy.PageModeKey or QueueLayoutPolicy.IndicatorModeKey
+            or QueueLayoutPolicy.ResetOnOpenKey)
         {
             void RefreshQueueLayout()
             {
+                if (key == QueueLayoutPolicy.ResetOnOpenKey && ResetQueueOnOpen)
+                {
+                    ResetQueuePagingState(clearPersisted: true);
+                }
                 if (_dropping || !_expanded) return;
                 if (key == QueueLayoutPolicy.PageModeKey) _scrollSavedLogicalOffset = -1;
                 EnsureCanvas();

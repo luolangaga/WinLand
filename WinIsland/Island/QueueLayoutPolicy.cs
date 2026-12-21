@@ -28,6 +28,7 @@ internal static class QueueLayoutPolicy
     internal const string IndicatorModeNone = "none";
     internal const string IndicatorModeAlways = "always";
     internal const string IndicatorModeAuto = "auto";
+    internal const string ResetOnOpenKey = "island.resetQueueOnOpen";
 
     internal const int MaxVisibleCards = 3;
     internal const int DefaultHeightLimit = 240;

@@ -69,6 +69,7 @@ public sealed partial class GeneralSettingsPage : UserControl
             _settings.Get(QueueLayoutPolicy.PageModeKey, QueueLayoutPolicy.PageModeSingle));
         QueueIndicatorCombo.SelectedIndex = (int)QueueLayoutPolicy.ParseIndicatorMode(
             _settings.Get(QueueLayoutPolicy.IndicatorModeKey, QueueLayoutPolicy.IndicatorModeNone));
+        ResetQueuePageToggle.IsOn = _settings.Get(QueueLayoutPolicy.ResetOnOpenKey, false);
         ActivityCountToggle.IsOn = _settings.Get("island.showActivityCount", true);
         DropToggle.IsOn = _settings.Get("island.dropEnabled", true);
         var dock = _settings.Get(BottomDockKey, "overlay");
@@ -512,6 +513,12 @@ public sealed partial class GeneralSettingsPage : UserControl
             _ => QueueIndicatorMode.None,
         };
         _settings.Set(QueueLayoutPolicy.IndicatorModeKey, QueueLayoutPolicy.FormatIndicatorMode(mode));
+    }
+
+    private void ResetQueuePageToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Set(QueueLayoutPolicy.ResetOnOpenKey, ResetQueuePageToggle.IsOn);
     }
 
     private void ActivityCountToggle_Toggled(object sender, RoutedEventArgs e)

@@ -289,6 +289,14 @@ try
             "Right-aligned queue lacking right canvas space must fall back to left");
         Require(!QueueLayoutPolicy.PlaceIndicatorRight(108, 948, 1056, 1700, 2540, 0, 2560, 48),
             "Queue dragged near right display edge must fall back to left despite window padding");
+
+        // Reset-on-open home state across all 3 paging modes places highest-priority items (indices 0..visible-1) nearest the capsule:
+        Require(QueueLayoutPolicy.SelectVisibleIndices(items, fullPage: false, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 3)
+            .SequenceEqual(new[] { 0, 1, 2 }), "Single-card reset did not start from highest-priority slice");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(items, fullPage: true, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 3)
+            .SequenceEqual(new[] { 0, 1, 2 }), "Full-page reset did not start from highest-priority page");
+        Require(QueueLayoutPolicy.ResolveLogicalScrollOffset(items, anchorOwner: null, fallbackLogicalOffset: -1, visible: 3, cardHeight: 150, gap: 6) == 0,
+            "Smooth-scroll reset did not return logical offset 0 (nearest capsule)");
         return Task.CompletedTask;
     });
 

@@ -59,6 +59,24 @@ public sealed partial class IslandWindow
     private uint _scrollbarDragPointerId;
     private double _scrollbarGrabOffsetInThumb;
 
+    private bool ResetQueueOnOpen
+        => _settings.Get(QueueLayoutPolicy.ResetOnOpenKey, false);
+
+    /// <summary>
+    /// 重置翻页/滚动位置到宿主优先级最高的一屏（无论顶部或底部模式，优先级最高的卡片/整页始终紧贴主岛胶囊）。
+    /// </summary>
+    private void ResetQueuePagingState(bool clearPersisted)
+    {
+        _tailOwner = null;
+        _tailIndex = -1;
+        _pageIndex = 0;
+        _scrollSavedLogicalOffset = -1;
+        if (clearPersisted && !string.IsNullOrEmpty(_settings.Get<string?>(QueueTailKey, null)))
+        {
+            _settings.Set(QueueTailKey, "");
+        }
+    }
+
     private double CurrentLogicalScrollOffset
         => _bottomAnchored
             ? Math.Clamp(_scrollMaxOffset - _scrollCurrentOffset, 0, _scrollMaxOffset)
@@ -191,11 +209,15 @@ public sealed partial class IslandWindow
         _queueViewportClipGeo = null;
     }
 
-    /// <summary>收起展开队列时重置跨刷新的临时滚动与悬停态（记住的 _tailOwner 保留在设置里）。</summary>
+    /// <summary>收起展开队列时重置跨刷新的临时滚动与悬停态；若开启「自动重置翻页结果」则同步清空翻页记录。</summary>
     private void ResetExpandedQueueTransientState()
     {
         StopSmoothScroll();
         _scrollSavedLogicalOffset = -1;
+        if (ResetQueueOnOpen)
+        {
+            ResetQueuePagingState(clearPersisted: true);
+        }
         _indicatorHovered = false;
         _indicatorRevealUntil = 0;
         _scrollbarDragging = false;
@@ -328,7 +350,7 @@ public sealed partial class IslandWindow
             _tailOwner = null;
             _tailIndex = -1;
             _pageIndex = 0;
-            _settings.Set(QueueTailKey, "");
+            if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, "");
             return;
         }
 
@@ -336,7 +358,7 @@ public sealed partial class IslandWindow
         _tailIndex = targetIndex;
         _pageIndex = targetIndex / Math.Max(1, visible);
         _tailOwner = queue[targetIndex].Owner;
-        _settings.Set(QueueTailKey, _tailOwner);
+        if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, _tailOwner);
     }
 
     // ---- 指示灯与滚动条渲染 / 显隐 / 交互 ----
