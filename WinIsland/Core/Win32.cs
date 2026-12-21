@@ -13,7 +13,6 @@ internal static partial class Win32
     public const uint WS_VISIBLE = 0x1000_0000;
 
     public const uint WS_EX_TOOLWINDOW = 0x0000_0080;
-    public const uint WS_EX_TRANSPARENT = 0x0000_0020;
     public const uint WS_EX_NOACTIVATE = 0x0800_0000;
     public const uint WS_EX_TOPMOST = 0x0000_0008;
     // 可能导致白边的扩展样式位
@@ -21,11 +20,9 @@ internal static partial class Win32
     public const uint WS_EX_CLIENTEDGE = 0x0000_0200;
     public const uint WS_EX_DLGMODALFRAME = 0x0000_0001;
     public const uint WS_EX_STATICEDGE = 0x0002_0000;
-    private const uint ExFrameStyleMask = WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE;
 
     public const int DWMWA_NCRENDERING_POLICY = 2;
     public const int DWMNCRP_DISABLED = 1;
-    private const int DWMWA_CLOAKED = 14;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWCP_DONOTROUND = 1;
     public const int DWMWA_BORDER_COLOR = 34;
@@ -46,12 +43,6 @@ internal static partial class Win32
 
     [LibraryImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     public static partial int DwmSetWindowAttributeUint(nint hwnd, int attr, ref uint attrValue, int attrSize);
-
-    [LibraryImport("dwmapi.dll")]
-    private static partial int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
-
-    private static bool IsWindowCloaked(nint hwnd)
-        => DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS
@@ -217,8 +208,6 @@ internal static partial class Win32
     public const int VK_MENU = 0x12;
     /// <summary>VK_LBUTTON（鼠标左键）。</summary>
     public const int VK_LBUTTON = 0x01;
-    /// <summary>VK_RBUTTON（鼠标右键）。</summary>
-    public const int VK_RBUTTON = 0x02;
     /// <summary>VK_MBUTTON（鼠标中键）。</summary>
     public const int VK_MBUTTON = 0x04;
 
@@ -452,10 +441,10 @@ internal static partial class Win32
     }
 
     /// <summary>
-    /// 在调用 <see cref="SetParent"/> 嵌入任务栏之前预先切为 <c>WS_CHILD</c> 并剥除 <c>WS_POPUP</c> / <c>WS_EX_TOPMOST</c>：
-    /// 遵循 Win32 <c>SetParent</c> 契约，避免顶层置顶弹出样式带入任务栏子窗口树或触发拒绝。
+    /// 子窗口版「岛体样式」：WS_CHILD 取代 WS_POPUP，去掉 TOPMOST（子窗口的层叠由任务栏管），
+    /// 其余白边防护（无边框扩展样式、类背景画刷、DWM alpha、无描边）与顶层版完全一致。
     /// </summary>
-    public static void PrepareEmbeddedChildBeforeSetParent(nint hwnd, bool noActivate = true)
+    public static void MakeEmbeddedChildStyle(nint hwnd, bool noActivate = true)
     {
         var style = (uint)GetWindowLongPtr(hwnd, GWL_STYLE);
         style &= ~(WS_POPUP | FrameStyleMask);
@@ -463,20 +452,11 @@ internal static partial class Win32
         SetWindowLongPtr(hwnd, GWL_STYLE, (nint)style);
 
         var ex = (uint)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        ex &= ~(ExFrameStyleMask | WS_EX_TOPMOST);
+        ex &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE | WS_EX_TOPMOST);
         ex |= WS_EX_TOOLWINDOW;
         if (noActivate) ex |= WS_EX_NOACTIVATE;
         else ex &= ~WS_EX_NOACTIVATE;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
-    }
-
-    /// <summary>
-    /// 子窗口版「岛体样式」：WS_CHILD 取代 WS_POPUP，去掉 TOPMOST（子窗口的层叠由任务栏管），
-    /// 其余白边防护（无边框扩展样式、类背景画刷、DWM alpha、无描边）与顶层版完全一致。
-    /// </summary>
-    public static void MakeEmbeddedChildStyle(nint hwnd, bool noActivate = true)
-    {
-        PrepareEmbeddedChildBeforeSetParent(hwnd, noActivate);
 
         ClearWindowBackgroundBrush(hwnd);
 
@@ -550,33 +530,6 @@ internal static partial class Win32
         {
             SetForegroundWindow(hwnd);
             SetFocus(hwnd);
-        }
-        finally
-        {
-            if (attached) AttachThreadInput(thread, fgThread, false);
-        }
-
-        return GetForegroundWindow() == hwnd;
-    }
-
-    /// <summary>
-    /// 将外部窗口（如全屏浏览器/播放器）恢复为前台窗口：不调用跨进程无效的 <see cref="SetFocus"/>，
-    /// 被前台锁拦截时通过短暂 <see cref="AttachThreadInput"/> 放行后立即解绑。
-    /// </summary>
-    public static bool TryRestoreForegroundWindow(nint hwnd)
-    {
-        if (hwnd == nint.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
-        if (GetForegroundWindow() == hwnd) return true;
-
-        if (SetForegroundWindow(hwnd) && GetForegroundWindow() == hwnd) return true;
-
-        var fg = GetForegroundWindow();
-        uint fgThread = fg != nint.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
-        uint thread = GetCurrentThreadId();
-        bool attached = fgThread != 0 && fgThread != thread && AttachThreadInput(thread, fgThread, true);
-        try
-        {
-            SetForegroundWindow(hwnd);
         }
         finally
         {
@@ -673,9 +626,9 @@ internal static partial class Win32
     /// 只检查「任务栏是否在我上面」是不够的（那些浮层不是任务栏，同样会把岛盖掉）。
     /// WS_EX_TOPMOST 位本身不会清除，所以不能只看自己的样式位。
     /// </summary>
-    public static string? EnsureTopmost(nint hwnd, RECT islandOnScreen, bool ignoreShellOverlays = false)
+    public static string? EnsureTopmost(nint hwnd, RECT islandOnScreen)
     {
-        if (FindCoverer(hwnd, islandOnScreen, ignoreShellOverlays) is not { } coverer) return null;
+        if (FindCoverer(hwnd, islandOnScreen) is not { } coverer) return null;
 
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -683,7 +636,7 @@ internal static partial class Win32
     }
 
     /// <summary>岛体上方第一个「可见且与其相交」的窗口（类名 + 矩形）；没有则返回 null。</summary>
-    private static string? FindCoverer(nint hwnd, RECT island, bool ignoreShellOverlays)
+    private static string? FindCoverer(nint hwnd, RECT island)
     {
         for (var cur = GetWindow(hwnd, GW_HWNDPREV); cur != nint.Zero; cur = GetWindow(cur, GW_HWNDPREV))
         {
@@ -705,10 +658,6 @@ internal static partial class Win32
             // 输入法候选窗/输入宿主也不算：岛上有输入框时候选窗必然与岛相交，
             // 把岛顶到候选窗上面会让用户看不到候选词（中文输入直接没法用）
             if (IsInputOverlayWindow(cur, cls)) continue;
-
-            // 底部真嵌入等待重嵌/收起期间，不得与任务栏或开始菜单/搜索浮层争抢 Z 序
-            if (ignoreShellOverlays && (cls is PrimaryTaskbarClass or SecondaryTaskbarClass || IsShellFlyoutWindow(cur)))
-                continue;
 
             return $"{cls} {rect.Left},{rect.Top} {rect.Right - rect.Left}x{rect.Bottom - rect.Top}";
         }
@@ -1175,11 +1124,6 @@ internal static partial class Win32
     private static partial nint GetForegroundWindow();
 
     [LibraryImport("user32.dll")]
-    private static partial nint GetTopWindow(nint hWnd);
-
-    public static nint GetForegroundWindowHandle() => GetForegroundWindow();
-
-    [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
 
     [LibraryImport("user32.dll")]
@@ -1190,118 +1134,6 @@ internal static partial class Win32
     private static partial int SHQueryUserNotificationState(out int pquns);
 
     private const long WS_CAPTION_BITS = 0x00C00000;
-
-    private static readonly string[] ShellFlyoutProcesses =
-    {
-        "startmenuexperiencehost.exe",
-        "searchhost.exe",
-        "searchapp.exe",
-        "shellexperiencehost.exe",
-    };
-
-    private static nint _cachedFlyoutHwnd;
-    private static uint _cachedFlyoutPid;
-    private static bool _cachedFlyoutResult;
-
-    /// <summary>窗口是否是主/副屏任务栏（<c>Shell_TrayWnd</c> / <c>Shell_SecondaryTrayWnd</c>）。</summary>
-    public static bool IsTaskbarWindow(nint hwnd)
-    {
-        if (hwnd == nint.Zero) return false;
-        return GetWindowClassName(hwnd) is PrimaryTaskbarClass or SecondaryTaskbarClass;
-    }
-
-    /// <summary>窗口是否属于开始菜单、搜索或快捷设置/通知中心等 Windows Shell 浮层。</summary>
-    public static bool IsShellFlyoutWindow(nint hwnd)
-    {
-        if (hwnd == nint.Zero) return false;
-        var content = ResolveContentWindow(hwnd);
-        GetWindowThreadProcessId(content, out uint pid);
-        if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
-
-        if (hwnd == _cachedFlyoutHwnd && pid == _cachedFlyoutPid)
-            return _cachedFlyoutResult;
-
-        string file = Path.GetFileName(ProcessImagePath(pid));
-        bool isFlyout = ShellFlyoutProcesses.Contains(file, StringComparer.OrdinalIgnoreCase);
-        _cachedFlyoutHwnd = hwnd;
-        _cachedFlyoutPid = pid;
-        _cachedFlyoutResult = isFlyout;
-        return isFlyout;
-    }
-
-    /// <summary>给定窗口句柄是否属于本进程。</summary>
-    public static bool IsOwnProcessWindow(nint hwnd)
-    {
-        if (hwnd == nint.Zero) return false;
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        return pid == (uint)Environment.ProcessId;
-    }
-
-    /// <summary>
-    /// 指定窗口是否正以全屏形态占满 <paramref name="display"/>（排除桌面、任务栏、本进程、Cloaked 隐藏 UWP、
-    /// 开始菜单等 Shell 浮层以及透明/不激活的穿透覆盖窗）。
-    /// </summary>
-    public static bool IsFullscreenWindowOnDisplay(nint hwnd, RECT display, bool allowNotificationState = false)
-    {
-        if (hwnd == nint.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
-
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
-
-        var ex = (uint)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        if ((ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) != 0) return false;
-
-        string cls = GetWindowClassName(hwnd);
-        if (cls is "Progman" or "WorkerW" or PrimaryTaskbarClass or SecondaryTaskbarClass) return false;
-        if (IsWindowCloaked(hwnd)) return false;
-        if (IsShellFlyoutWindow(hwnd) || IsInputOverlayWindow(hwnd, cls)) return false;
-
-        if (!GetWindowRect(hwnd, out var r)) return false;
-        bool covers = r.Left <= display.Left && r.Top <= display.Top
-                      && r.Right >= display.Right && r.Bottom >= display.Bottom;
-
-        if (covers)
-        {
-            long style = (long)GetWindowLongPtr(hwnd, GWL_STYLE);
-            if ((style & WS_CAPTION_BITS) != WS_CAPTION_BITS) return true;
-        }
-
-        if (allowNotificationState && SHQueryUserNotificationState(out int state) == 0 && (state == 3 || state == 4))
-            return MinOverlap(r, display) > 0;
-
-        return false;
-    }
-
-    /// <summary>
-    /// 目标显示器上的任务栏当前是否正被某个全屏应用窗口压在 Z 序下方（即 Win11 全屏隐藏任务栏生效中）。
-    /// 当用户按下 Win 打开开始菜单抬升任务栏时，任务栏回到全屏窗口上方，本方法立即返回 <c>false</c>。
-    /// </summary>
-    public static bool IsTaskbarOccludedByFullscreen(RECT display, nint taskbar)
-    {
-        if (taskbar == nint.Zero || !IsWindow(taskbar) || !IsWindowVisible(taskbar)) return false;
-
-        var fg = GetForegroundWindow();
-        for (var cur = GetTopWindow(nint.Zero); cur != nint.Zero; cur = GetWindow(cur, GW_HWNDNEXT))
-        {
-            // 先遇到任务栏本身：说明没有任何全屏应用窗口盖在任务栏上面
-            if (cur == taskbar) return false;
-
-            if (!IsWindowVisible(cur) || IsIconic(cur)) continue;
-            var ex = (uint)GetWindowLongPtr(cur, GWL_EXSTYLE);
-            if ((ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) != 0) continue;
-
-            if (!GetWindowRect(cur, out var r)) continue;
-            bool covers = r.Left <= display.Left && r.Top <= display.Top
-                          && r.Right >= display.Right && r.Bottom >= display.Bottom;
-            bool checkExclusive = !covers && cur == fg;
-            if (!covers && !checkExclusive) continue;
-
-            if (IsFullscreenWindowOnDisplay(cur, display, allowNotificationState: cur == fg))
-                return true;
-        }
-
-        return false;
-    }
 
     /// <summary>
     /// 前台窗口是否正在「全屏」占满给定显示器外框：独占全屏 / 演示模式（系统通知状态），
@@ -1320,7 +1152,6 @@ internal static partial class Win32
         int len = GetClassName(fg, name, name.Length);
         string cls = len > 0 ? new string(name, 0, len) : "";
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
-        if (IsWindowCloaked(fg) || IsShellFlyoutWindow(fg)) return false;
 
         if (!GetWindowRect(fg, out var r)) return false;
         bool covers = r.Left <= display.Left && r.Top <= display.Top
@@ -1444,7 +1275,6 @@ internal static partial class Win32
     // 子类化拦截 WM_STYLECHANGING，从根上过滤掉边框样式位 ----
 
     private const uint WM_STYLECHANGING = 0x007C;
-    private const uint WM_MOUSEACTIVATE = 0x0021;
     private const uint WM_NCCALCSIZE = 0x0083;
     private const uint WM_NCPAINT = 0x0085;
     private const uint WM_NCHITTEST = 0x0084;
@@ -1453,8 +1283,6 @@ internal static partial class Win32
     /// <summary>SC_CLOSE 的低位掩码与值（系统菜单/Alt+F4 的关闭命令）。</summary>
     private const nint SC_CLOSE_MASK = 0xFFF0;
     private const nint SC_CLOSE = 0xF060;
-    /// <summary>MA_NOACTIVATE：点击不激活本窗口，也不连带激活顶层父窗口（如任务栏 Shell_TrayWnd）。</summary>
-    private const nint MA_NOACTIVATE = 3;
     /// <summary>WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_MINIMIZEBOX|WS_MAXIMIZEBOX</summary>
     private const uint FrameStyleMask = 0x00CF0000;
     /// <summary>HTTRANSPARENT：让点击穿透到下层窗口。</summary>
@@ -1528,24 +1356,6 @@ internal static partial class Win32
             {
                 *styleNew |= WS_POPUP;
             }
-        }
-        if (uMsg == WM_STYLECHANGING && wParam == GWL_EXSTYLE && lParam != 0)
-        {
-            uint* styleNew = (uint*)(lParam + sizeof(uint));
-            *styleNew &= ~ExFrameStyleMask;
-            if (IsChildMode(hWnd))
-            {
-                // 真嵌入子窗口严禁携带 WS_EX_TOPMOST：WinUI Presenter 会在后台写回它，污染宿主任务栏层叠与全屏退避
-                *styleNew &= ~WS_EX_TOPMOST;
-            }
-        }
-        if (uMsg == WM_MOUSEACTIVATE)
-        {
-            // 子窗口挂在 Shell_TrayWnd 下时，父窗口没有 WS_EX_NOACTIVATE，默认 DefWindowProc 会返回 MA_ACTIVATE
-            // 把整个任务栏激活到前台；非输入会话期一律返回 MA_NOACTIVATE 保护原前台焦点链。
-            var ex = (uint)GetWindowLongPtr(hWnd, GWL_EXSTYLE);
-            if ((ex & WS_EX_NOACTIVATE) != 0)
-                return MA_NOACTIVATE;
         }
         // 拦截 WM_SYSCOMMAND/SC_CLOSE：窗口在「输入会话」里会短暂可激活，Alt+F4 就会落到
         // 岛/聚光卡上 —— 它们既没有系统菜单也不该被键盘手势关掉（程序自己的关闭走 WM_CLOSE，

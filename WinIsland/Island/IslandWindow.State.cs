@@ -842,7 +842,6 @@ public sealed partial class IslandWindow
     private bool OnHoverEnter()
     {
         if (_dropping) return false;
-        if (IsSuppressedByFullscreenEmbeddedTaskbar()) return false;
 
         // 展开目标恒为展开主卡（此处 _expanded 尚为 false，ActiveLive 会取到小岛那张）
         var live = MainLive;

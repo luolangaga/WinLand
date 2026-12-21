@@ -34,200 +34,6 @@ public sealed partial class IslandWindow
     private bool _embedLostHandled;
     private Windows.Graphics.RectInt32 _embedTarget;
     private long _nextEmbedRepair;
-    /// <summary>底部真嵌入下，当前目标屏的任务栏正被全屏窗口压在下方。</summary>
-    private bool _embedTaskbarOccluded;
-    /// <summary>目标任务栏被全屏窗口压在下方、且岛尚未作为其子窗口嵌入时，临时隐藏脱离态岛窗以避免顶醒任务栏或遮挡全屏画面。</summary>
-    private bool _embedOccludedHidden;
-    private readonly FullscreenShellFocusTracker _shellFocusTracker = new();
-    private long _lastIslandPointerAt;
-    private nint _lastObservedForegroundHwnd;
-    private long _embedRejectWarnedAt;
-    private int _embedRejectWarnedError;
-
-    /// <summary>当前是否处于「底部真嵌入（无手动落点、且未被规则/全屏策略显式隐藏或缩为色条）」生效态。</summary>
-    private bool ActiveBottomEmbedMode
-        => EmbedSettingOn && _bottomAnchored && !HasManualPlacement && !OverlaySuppressed;
-
-    /// <summary>
-    /// 底部真嵌入下，目标屏任务栏正被全屏应用压在 Z 序下方：此时岛应当随任务栏一起静默藏在全屏画面后，
-    /// 不响应悬停展开，也不因后台临时消息/HUD 脱离任务栏跳到全屏画面上方。
-    /// </summary>
-    private bool IsSuppressedByFullscreenEmbeddedTaskbar()
-    {
-        if (!ActiveBottomEmbedMode) return false;
-        if (_embedTaskbarOccluded || _embedOccludedHidden) return true;
-
-        var outer = OuterOf(ResolveDisplay());
-        return Win32.GetTaskbarStripFor(outer) is { Visible: true } s
-               && s.Docked.Bottom >= outer.Bottom - Win32.SliverPx
-               && Win32.IsTaskbarOccludedByFullscreen(outer, s.Handle);
-    }
-
-    private void RecordIslandPointerInteraction()
-    {
-        _lastIslandPointerAt = Environment.TickCount64;
-        _shellFocusTracker.NotifyIslandInteraction();
-    }
-
-    private void CollapseExpandedForFullscreenHide()
-    {
-        _hoverIntent.Stop();
-        _hoverGuard.Stop();
-        _hover = false;
-        ClearTouchExpand();
-        if (_input.IsActive) _input.End();
-        if (_expanded) OnHoverExit();
-    }
-
-    /// <summary>
-    /// 跟踪全屏应用期间按 Win 打开开始菜单/唤出任务栏的前台焦点链，在开始菜单关闭后焦点意外卡在任务栏、
-    /// 或用户点击岛卡片触发开始菜单 Light-Dismiss 并结束交互移回全屏画面时，自动将前台交还全屏窗口。
-    /// </summary>
-    private void TrackFullscreenShellFocus(Win32.RECT outer, Win32.TaskbarStrip? strip)
-    {
-        if (OverlaySuppressed)
-        {
-            _shellFocusTracker.Reset();
-            return;
-        }
-
-        var fg = Win32.GetForegroundWindowHandle();
-        ShellForegroundKind kind;
-        if (fg == nint.Zero)
-        {
-            kind = ShellForegroundKind.None;
-        }
-        else if (Win32.IsFullscreenWindowOnDisplay(fg, outer, allowNotificationState: true))
-        {
-            kind = ShellForegroundKind.FullscreenOnAnchorDisplay;
-        }
-        else if (fg == _hwnd || (_spotlightOccluded && Win32.IsOwnProcessWindow(fg)))
-        {
-            kind = ShellForegroundKind.IslandOwnWindow;
-        }
-        else if (Win32.IsShellFlyoutWindow(fg))
-        {
-            kind = ShellForegroundKind.ShellFlyout;
-        }
-        else if (Win32.IsTaskbarWindow(fg))
-        {
-            kind = ShellForegroundKind.Taskbar;
-        }
-        else
-        {
-            kind = ShellForegroundKind.OtherWindow;
-        }
-
-        bool trackedValid = false;
-        if (_shellFocusTracker.HasTrackedFullscreen)
-        {
-            var td = _shellFocusTracker.TrackedDisplay;
-            var trackedDisplay = new Win32.RECT { Left = td.Left, Top = td.Top, Right = td.Right, Bottom = td.Bottom };
-            trackedValid = Win32.IsFullscreenWindowOnDisplay(
-                _shellFocusTracker.TrackedFullscreenHwnd,
-                trackedDisplay,
-                allowNotificationState: fg == _shellFocusTracker.TrackedFullscreenHwnd);
-        }
-
-        Win32.GetCursorPos(out var cursor);
-        bool onTaskbarStrip = strip is { Visible: true } s
-                              && cursor.X >= s.Docked.Left && cursor.X <= s.Docked.Right
-                              && cursor.Y >= s.Docked.Top && cursor.Y <= s.Docked.Bottom;
-        bool mouseDown = Win32.IsKeyDown(Win32.VK_LBUTTON)
-                         || Win32.IsKeyDown(Win32.VK_RBUTTON)
-                         || Win32.IsKeyDown(Win32.VK_MBUTTON);
-        bool islandBusy = _expanded || _hover || _touchExpand || _input.IsActive || _dropping || _spotlightOccluded;
-        bool embedReady = !ActiveBottomEmbedMode || _embedded || !TaskbarStripFitsIsland(outer, strip);
-        bool settledForRestore = !islandBusy && !_sizing && !_sliding && embedReady;
-
-        var action = _shellFocusTracker.Observe(new ShellFocusObservation(
-            ForegroundHwnd: fg,
-            Kind: kind,
-            DisplayLeft: outer.Left,
-            DisplayTop: outer.Top,
-            DisplayRight: outer.Right,
-            DisplayBottom: outer.Bottom,
-            TrackedFullscreenStillValid: trackedValid,
-            NowTick: Environment.TickCount64,
-            LastIslandPointerTick: _lastIslandPointerAt,
-            MouseButtonDown: mouseDown,
-            CursorOverIsland: IsCursorOverIsland(),
-            CursorOnTaskbarStrip: onTaskbarStrip,
-            IslandSettledForRestore: settledForRestore));
-
-        switch (action.Kind)
-        {
-            case ShellFocusActionKind.CollapseAndRestoreFullscreen:
-                CollapseExpandedForFullscreenHide();
-                if (Win32.TryRestoreForegroundWindow(action.TargetFullscreenHwnd))
-                {
-                    _log.Debug($"开始菜单关闭后焦点滞留任务栏，已恢复全屏窗口前台（hwnd=0x{action.TargetFullscreenHwnd:X}）。");
-                }
-                break;
-
-            case ShellFocusActionKind.RestoreFullscreenAfterIsland:
-                if (Win32.TryRestoreForegroundWindow(action.TargetFullscreenHwnd))
-                {
-                    _log.Debug($"岛交互结束后焦点滞留任务栏，已恢复全屏窗口前台（hwnd=0x{action.TargetFullscreenHwnd:X}）。");
-                }
-                break;
-        }
-    }
-
-    /// <summary>
-    /// 评估底部真嵌入下的目标任务栏是否正被全屏应用压在下方：
-    /// 已嵌入该任务栏时冻结后台操作（随任务栏天然隐匿）；尚未嵌入该任务栏时收起并隐藏顶层岛窗，避免 <c>SetParent</c> 惊醒任务栏。
-    /// </summary>
-    private bool UpdateEmbedTaskbarOcclusion(Win32.RECT outer, Win32.TaskbarStrip? strip)
-    {
-        bool activeEmbed = ActiveBottomEmbedMode;
-        var taskbar = strip is { Visible: true } s && s.Docked.Bottom >= outer.Bottom - Win32.SliverPx
-            ? s.Handle
-            : nint.Zero;
-        bool occluded = activeEmbed && taskbar != nint.Zero && Win32.IsTaskbarOccludedByFullscreen(outer, taskbar);
-        _embedTaskbarOccluded = occluded;
-
-        var decision = TaskbarEmbedPolicy.DecideOcclusion(activeEmbed, occluded, _embedded, _embedTaskbar, taskbar);
-        switch (decision)
-        {
-            case EmbedOcclusionDecision.None:
-                if (_embedOccludedHidden)
-                {
-                    _embedOccludedHidden = false;
-                    GrowCanvasIfNeeded();
-                    ApplyCanvasBounds();
-                    UpdateVisibility();
-                }
-                return false;
-
-            case EmbedOcclusionDecision.StayEmbeddedFrozen:
-                if (_embedOccludedHidden)
-                {
-                    _embedOccludedHidden = false;
-                    UpdateVisibility();
-                }
-                return true;
-
-            case EmbedOcclusionDecision.HideDetachedWithoutEmbedding:
-                if (!_dropping && !_spotlightOccluded)
-                {
-                    if (_embedded) DetachFromTaskbar("targetTaskbarOccluded");
-                    if (!_embedOccludedHidden)
-                    {
-                        _embedOccludedHidden = true;
-                        UpdateVisibility();
-                    }
-                    else if (_shown)
-                    {
-                        UpdateVisibility();
-                    }
-                }
-                return true;
-
-            default:
-                return false;
-        }
-    }
 
     private void RepairEmbeddedBounds()
     {
@@ -275,15 +81,9 @@ public sealed partial class IslandWindow
     {
         // 条带必须真的贴在屏幕底边（任务栏被挪到顶部/侧边时不能按底部模式嵌）
         if (strip is not { Visible: true } s || s.Docked.Bottom < outer.Bottom - Win32.SliverPx) return false;
-        uint trayDpi = s.Handle != nint.Zero ? Win32.GetDpiForWindow(s.Handle) : 0;
+        double scale = Scale;
         double offset = Math.Max(0, _settings.Get("island.bottomOffset", 2.0));
-        return TaskbarEmbedPolicy.StripFitsIsland(
-            RestingIslandSize.Height,
-            offset,
-            trayDpi,
-            DpiScale,
-            _islandScale,
-            s.Docked.Bottom - s.Docked.Top);
+        return (RestingIslandSize.Height + offset) * scale <= s.Docked.Bottom - s.Docked.Top;
     }
 
     /// <summary>当前没在嵌入态时，是哪些条件挡着 —— 只用于日志，排查「岛怎么又跑出来了」。</summary>
@@ -310,7 +110,7 @@ public sealed partial class IslandWindow
     /// 嵌入/脱离的唯一裁决入口。看门狗每拍调用（兜底），各状态切换点同步调用（抢在动画前）。
     /// 幂等：已经在目标态时只做 Z 序自愈，不动窗口。
     /// </summary>
-    private void SyncEmbedding(Win32.RECT outer, Win32.TaskbarStrip? strip, bool taskbarOccluded = false)
+    private void SyncEmbedding(Win32.RECT outer, Win32.TaskbarStrip? strip)
     {
         // 嵌入期间窗口被外部销毁（explorer 重启会连带销毁子窗口）：自愈
         if (_embedded && !Win32.IsWindow(_hwnd))
@@ -318,9 +118,6 @@ public sealed partial class IslandWindow
             OnEmbedWindowLost();
             return;
         }
-
-        // 任务栏正被全屏窗口压在下方：已嵌入时静默冻结、未嵌入时已由 UpdateEmbedTaskbarOcclusion 收起隐藏，绝不触碰 SetParent / 子窗口 Z 序
-        if (taskbarOccluded) return;
 
         bool fits = TaskbarStripFitsIsland(outer, strip);
         bool want = EmbedWanted(fits);
@@ -353,29 +150,18 @@ public sealed partial class IslandWindow
         EmbedInto(taskbar);
     }
 
-    /// <summary>嵌入：预先切 WS_CHILD / 关闭 Presenter 置顶 → SetParent 进任务栏 → 按客户区坐标重新落位 → 压到 XAML 桥之上。</summary>
+    /// <summary>嵌入：SetParent 进任务栏 → WS_CHILD → 按客户区坐标重新落位 → 压到 XAML 桥之上。</summary>
     private void EmbedInto(nint taskbar)
     {
-        // 先关闭 WinUI Presenter 的顶层置顶断言并切为子窗口样式，避免 SetParent 被拒或后台写回 WS_EX_TOPMOST
-        _presenter.IsAlwaysOnTop = false;
+        // 标记必须先于 SetParent：SetParent 自己会发 WM_STYLECHANGING，守卫得先知道要保 WS_CHILD
         Win32.SetChildMode(_hwnd, true);
-        Win32.PrepareEmbeddedChildBeforeSetParent(_hwnd, noActivate: !_input.IsActive);
-        if (Win32.SetParent(_hwnd, taskbar) == nint.Zero && Marshal.GetLastWin32Error() is int err and not 0)
+        if (Win32.SetParent(_hwnd, taskbar) == nint.Zero && Marshal.GetLastWin32Error() != 0)
         {
             Win32.SetChildMode(_hwnd, false);
-            _presenter.IsAlwaysOnTop = true;
-            Win32.MakeIslandStyle(_hwnd, noActivate: !_input.IsActive);
-            long now = Environment.TickCount64;
-            if (err != _embedRejectWarnedError || now - _embedRejectWarnedAt >= 5000)
-            {
-                _embedRejectWarnedError = err;
-                _embedRejectWarnedAt = now;
-                _log.Warn($"嵌入任务栏失败：SetParent 被拒绝（Win32 错误 {err}），保持覆盖窗模式。");
-            }
+            _log.Warn("嵌入任务栏失败：SetParent 被拒绝，保持覆盖窗模式。");
             return;
         }
 
-        _embedRejectWarnedError = 0;
         _embedded = true;
         _embedTaskbar = taskbar;
         Win32.MakeEmbeddedChildStyle(_hwnd, noActivate: !_input.IsActive);
@@ -398,7 +184,6 @@ public sealed partial class IslandWindow
         Win32.SetParent(_hwnd, nint.Zero);
         _embedded = false;
         _embedTaskbar = nint.Zero;
-        _presenter.IsAlwaysOnTop = true;
 
         Win32.MakeIslandStyle(_hwnd, noActivate: !_input.IsActive);
         // 子窗口期间 AppWindow 的位置缓存已失效，用 Win32 直接按屏幕坐标摆回去
