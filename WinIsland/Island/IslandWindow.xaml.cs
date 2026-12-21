@@ -451,9 +451,20 @@ public sealed partial class IslandWindow : Window
         // 输入会话：默认不激活，只有内容里的文本框获得焦点/被点击时才临时放开（见 InputSession）。
         // 检测挂 RootGrid 而不是 IslandRoot：展开队列卡片里的输入控件同样要接住。
         _input = new InputSession(this, _log, () => UpdateHitRegion(force: true),
-            () => { if (_embedded) DetachFromTaskbar("inputSession"); });
+            () =>
+            {
+                RecordIslandPointerInteraction();
+                if (_embedded) DetachFromTaskbar("inputSession");
+            });
         _input.Attach(RootGrid);
         _input.Exited += OnInputSessionExited;
+
+        // 捕获包括插件内部 Button/Slider 已吞掉（Handled=true）在内的所有按下与滚轮交互，
+        // 用于识别「开始菜单打开时因点击岛卡片导致的 Light-Dismiss」。
+        RootGrid.AddHandler(UIElement.PointerPressedEvent,
+            new PointerEventHandler((_, _) => RecordIslandPointerInteraction()), handledEventsToo: true);
+        RootGrid.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler((_, _) => RecordIslandPointerInteraction()), handledEventsToo: true);
 
         _idleDot = new Ellipse
         {
@@ -626,6 +637,9 @@ public sealed partial class IslandWindow : Window
 
     public void ShowTemporary(UIElement content, Size size, TimeSpan duration, string? owner = null)
     {
+        // 底部真嵌入下任务栏正被全屏应用压在背后时，保持随任务栏一起静默，不脱离任务栏弹到全屏画面上方
+        if (IsSuppressedByFullscreenEmbeddedTaskbar()) return;
+
         _hudView = null;
         _hudKey = null;
         _tempContent = content;
@@ -680,6 +694,11 @@ public sealed partial class IslandWindow : Window
         }
 
         _host?.RecordMessage(msg, owner);
+        if (IsSuppressedByFullscreenEmbeddedTaskbar())
+        {
+            UpdateVisibility();
+            return;
+        }
         var (view, size) = MessageView.Build(msg, _style, _light);
         ShowTemporary(view, size, msg.Duration, owner);
         // ShowTemporary 会把它清掉（那是对插件内容的语义），宿主消息在这里重新登记
@@ -1107,6 +1126,8 @@ public sealed partial class IslandWindow : Window
         // 拖拽会话里岛体跟着光标跑，窗口挪动会不停产生 Entered/Exited：任何时候都不据此展开/收起，
         // 否则拖动中岛体一遍遍展开又收回，看起来就是上下抽搐（issue #15）。
         if (IsDragging) return;
+        // 任务栏被全屏画面压在下方时，岛随任务栏一起静默，不响应意外扫过的悬停
+        if (IsSuppressedByFullscreenEmbeddedTaskbar()) return;
 
         // 触控没有悬停语义（按下即进入、抬起即退出），不参与悬停状态：
         // 触控的展开由 IslandRoot_Tapped 里的 TouchExpand 负责。

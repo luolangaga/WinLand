@@ -24,7 +24,7 @@ public sealed partial class IslandWindow
         // 展开态不弹 HUD：HUD 是「瞥一眼」用的系统提示，只属于小岛那一格。
         // 展开时岛体本身就是焦点，硬塞进去只会被挂成队列里的一张空荡大卡（一条 250×44 的
         // 胶囊躺在 420 宽的卡片中央），既难看也挤掉了真正该看的活动卡。
-        if (_expanded) return;
+        if (_expanded || IsSuppressedByFullscreenEmbeddedTaskbar()) return;
 
         var size = HudView.Size;
         var duration = ClampHudDuration(content.Duration);

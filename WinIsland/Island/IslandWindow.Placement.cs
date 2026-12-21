@@ -101,20 +101,25 @@ public sealed partial class IslandWindow
         // 前台窗口一变（点任务栏/开始菜单/搜索）就立刻查一次置顶，不必等一个轮询周期
         Win32.InstallForegroundWatcher(() => DispatcherQueue.TryEnqueue(OnOtherWindowActivated));
 
-        if (bottom)
+        if ( bottom )
         {
             _taskbarHidden = false;
+            _embedOccludedHidden = false;
             RefreshFreeBands(force: true);      // 进入底部模式立刻量一次任务栏空闲段
         }
         else
         {
+            _embedTaskbarOccluded = false;
+            _embedOccludedHidden = false;
             RefreshFreeBands();                 // 顶部模式不需要空闲段（清空，落点回到屏幕居中）
         }
 
         // 位置模式变了：重估材质抑制（嵌入态关窗级材质），并按新方向裁决嵌入/脱离
         ApplyStyle();
         var outer = _bottomAnchored ? OuterOf(ResolveDisplay()) : default;
-        SyncEmbedding(outer, _bottomAnchored ? Win32.GetTaskbarStripFor(outer) : null);
+        var tray = _bottomAnchored ? Win32.GetTaskbarStripFor(outer) : null;
+        bool occluded = UpdateEmbedTaskbarOcclusion(outer, tray);
+        SyncEmbedding(outer, tray, occluded);
     }
 
     /// <summary>
@@ -224,6 +229,8 @@ public sealed partial class IslandWindow
 
         var hwnd = tray.Handle;
         if (hwnd == nint.Zero) return;
+        // 任务栏正被全屏应用压在下方时，不在后台对其发起 UIA 树枚举，避免惊醒 explorer 任务栏
+        if (EmbedSettingOn && Win32.IsTaskbarOccludedByFullscreen(outer, hwnd)) return;
 
         var strip = ToRectInt32(tray.Docked);
         var source = (hwnd, strip, tray.TrayLeft);
@@ -699,7 +706,9 @@ public sealed partial class IslandWindow
         var display = ResolveDisplay();
         var outer = OuterOf(display);
         var tray = _bottomAnchored ? Win32.GetTaskbarStripFor(outer) : null;
-        SyncEmbedding(outer, tray);
+        TrackFullscreenShellFocus(outer, tray);
+        bool taskbarOccluded = UpdateEmbedTaskbarOcclusion(outer, tray);
+        SyncEmbedding(outer, tray, taskbarOccluded);
         HealTopmost();
 
         // 勿扰到期（或刚被打开）：可见性跟着变一次。只是比一个时间戳，不必另开定时器。
@@ -748,6 +757,7 @@ public sealed partial class IslandWindow
             return;
         }
         if (hidden) return;
+        if (taskbarOccluded) return;
 
         // 展开期间查到的新落点，等收起后再应用 —— 绝不在动画中移动窗口
         if (TrackTaskbar(tray is { Visible: true } visible && visible.Docked.Bottom >= outer.Bottom - Win32.SliverPx
@@ -810,10 +820,11 @@ public sealed partial class IslandWindow
     private void HealTopmost()
     {
         if (!_shown) return;
-        // 真嵌入态：岛是任务栏的子窗口，层叠由任务栏管，绝不能再按顶层窗口重升置顶
-        if (_embedded) return;
+        // 真嵌入态（或目标任务栏正被全屏压在下方）：岛归任务栏层叠管理，绝不能按顶层窗口重升置顶
+        if (_embedded || _embedTaskbarOccluded) return;
 
-        if (Win32.EnsureTopmost(_hwnd, IslandScreenRect()) is not { } coverer) return;
+        bool ignoreShellOverlays = EmbedSettingOn && _bottomAnchored && !_expanded && !_dropping && !IsDragging;
+        if (Win32.EnsureTopmost(_hwnd, IslandScreenRect(), ignoreShellOverlays) is not { } coverer) return;
 
         _topmostHealCount++;
         if (coverer == _topmostHealLast && Environment.TickCount64 - _topmostHealLoggedAt < 2000) return;
@@ -830,8 +841,15 @@ public sealed partial class IslandWindow
     /// </summary>
     private void OnOtherWindowActivated()
     {
-        HealTopmost();
         DismissTouchExpand();
+        var fg = Win32.GetForegroundWindowHandle();
+        if (fg != _lastObservedForegroundHwnd)
+        {
+            _lastObservedForegroundHwnd = fg;
+            WatchdogTick();
+            return;
+        }
+        HealTopmost();
     }
 
     private List<ShapeRect> _pendingRects = new(QueueVisibleCards + 3);
@@ -1265,6 +1283,7 @@ public sealed partial class IslandWindow
         bool quiet = _host?.IsQuiet == true;
         bool visible = _settings.Get("island.visible", true)
                        && !(_bottomAnchored && _taskbarHidden)
+                       && !_embedOccludedHidden
                        && !_spotlightOccluded
                        && !OverlaySuppressed
                        // 投放会话期间必须留在屏幕上：用户正拖着文件对着岛
@@ -1290,6 +1309,7 @@ public sealed partial class IslandWindow
         else
         {
             StopPositionSlide();
+            _hoverIntent.Stop();
             _hoverGuard.Stop();
             _hover = false;
             ClearTouchExpand();
@@ -1297,7 +1317,8 @@ public sealed partial class IslandWindow
             // Detach restores WS_VISIBLE. Do it before Hide so the next watchdog
             // tick cannot bring back a hidden taskbar child.
             if (_embedded) DetachFromTaskbar("hidden");
-            if (!_settings.Get("island.visible", true)) OnHoverExit();
+            if (_expanded || !_settings.Get("island.visible", true)) OnHoverExit();
+            if (!_expanded && _sizing) RestoreSpotlightView();
             AppWindow.Hide();
         }
     }
