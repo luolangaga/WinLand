@@ -279,6 +279,16 @@ try
         var (topEnd, hEnd) = QueueLayoutPolicy.ScrollbarThumb(vp, vp, total, max, max);
         Require(top0 == 0 && h0 > 200 && h0 < vp, "Scrollbar thumb size/start wrong");
         Require(Math.Abs(topEnd + hEnd - vp) < 1e-6, "Scrollbar thumb did not reach end of track");
+
+        // Indicator placement prefers right side by default and falls back to left when right window or screen space is tight:
+        Require(QueueLayoutPolicy.PlaceIndicatorRight(108, 948, 1056, 800, 1640, 0, 2560, 48),
+            "Centered queue with sufficient right space must place indicator on right");
+        Require(QueueLayoutPolicy.PlaceIndicatorRight(0, 840, 1056, 24, 864, 0, 2560, 48),
+            "Left-aligned queue must place indicator on right");
+        Require(!QueueLayoutPolicy.PlaceIndicatorRight(216, 1056, 1056, 1700, 2540, 0, 2560, 48),
+            "Right-aligned queue lacking right canvas space must fall back to left");
+        Require(!QueueLayoutPolicy.PlaceIndicatorRight(108, 948, 1056, 1700, 2540, 0, 2560, 48),
+            "Queue dragged near right display edge must fall back to left despite window padding");
         return Task.CompletedTask;
     });
 

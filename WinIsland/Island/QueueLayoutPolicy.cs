@@ -179,6 +179,24 @@ internal static class QueueLayoutPolicy
         return (thumbTop, thumbHeight);
     }
 
+    /// <summary>
+    /// Prefers placing the page indicator on the right side of the queue cards;
+    /// falls back to the left side when the right side lacks sufficient window-canvas or display space.
+    /// </summary>
+    internal static bool PlaceIndicatorRight(
+        double clientLeftPx, double clientRightPx, int windowWidthPx,
+        double screenLeftPx, double screenRightPx, int displayLeftPx, int displayRightPx,
+        double neededPx)
+    {
+        double rightRoom = Math.Min(windowWidthPx - clientRightPx, displayRightPx - screenRightPx);
+        if (rightRoom + 0.5 >= neededPx) return true;
+
+        double leftRoom = Math.Min(clientLeftPx, screenLeftPx - displayLeftPx);
+        if (leftRoom + 0.5 >= neededPx) return false;
+
+        return rightRoom >= leftRoom;
+    }
+
     internal static int[] SelectVisibleIndices(IReadOnlyList<string> owners, bool fullPage,
         string? owner, int fallbackTail, int fallbackPage, int visible)
     {

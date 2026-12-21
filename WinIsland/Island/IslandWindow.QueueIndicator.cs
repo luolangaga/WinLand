@@ -712,7 +712,7 @@ public sealed partial class IslandWindow
         _indicatorFade = null;
     }
 
-    /// <summary>同步左侧指示器位置并返回其物理像素命中矩形（不写入材质遮罩，保持背景完全通透）。</summary>
+    /// <summary>同步队列旁页面指示器位置（默认优先右侧，右侧窗口画布或屏幕空间不足时兜底移至左侧）并返回其物理像素命中矩形。</summary>
     private ShapeRect? UpdateQueueIndicatorShape(double scale)
     {
         if (QueueIndicatorHost.Visibility != Visibility.Visible
@@ -757,10 +757,27 @@ public sealed partial class IslandWindow
         if (stackCards is not { Height: > 0 } sc || rootCards is not { Height: > 0 } rc)
             return null;
 
-        bool placeLeft = rc.X >= (IndicatorHitWidth + IndicatorGap) * _islandScale;
-        double hostLeft = placeLeft
-            ? sc.X - IndicatorGap - IndicatorHitWidth
-            : sc.Right + IndicatorGap;
+        double dpi = DpiScale;
+        double clientLeftPx = rc.Left * dpi;
+        double clientRightPx = rc.Right * dpi;
+        var origin = ScreenOrigin;
+        var displayOuter = _displayOuter.Width > 0 ? _displayOuter : ToRectInt32(OuterOf(ResolveDisplay()));
+        int slackPx = Math.Max(2, (int)Math.Ceiling(ShapeSlackDip * scale));
+        double neededPx = (IndicatorHitWidth + IndicatorGap) * scale + slackPx;
+
+        bool placeRight = QueueLayoutPolicy.PlaceIndicatorRight(
+            clientLeftPx,
+            clientRightPx,
+            _windowPhysW,
+            origin.X + clientLeftPx,
+            origin.X + clientRightPx,
+            displayOuter.X,
+            displayOuter.X + displayOuter.Width,
+            neededPx);
+
+        double hostLeft = placeRight
+            ? sc.Right + IndicatorGap
+            : sc.X - IndicatorGap - IndicatorHitWidth;
 
         Canvas.SetLeft(QueueIndicatorHost, hostLeft);
         Canvas.SetTop(QueueIndicatorHost, sc.Y);
@@ -775,10 +792,9 @@ public sealed partial class IslandWindow
         if (_materialApplied && _backdrop?.GeometryMoving == true)
             return null;
 
-        double dpi = DpiScale;
-        double rootX = placeLeft
-            ? rc.X - (IndicatorGap + IndicatorHitWidth) * _islandScale
-            : rc.Right + IndicatorGap * _islandScale;
+        double rootX = placeRight
+            ? rc.Right + IndicatorGap * _islandScale
+            : rc.X - (IndicatorGap + IndicatorHitWidth) * _islandScale;
         double rootW = IndicatorHitWidth * _islandScale;
 
         return new ShapeRect(

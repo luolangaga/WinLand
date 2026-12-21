@@ -273,7 +273,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="队列页面指示器" />
-                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="在队列左侧显示半透明指示灯（平滑滚动下替换为滚动条）；自动隐藏时在翻页或滚动后显示 1.5 秒，悬停时主动显示" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="在卡片队列旁显示页面指示器（指示灯或滚动条），并根据屏幕空间自动决定指示器显示位置" />
                     </StackPanel>
                     <ComboBox
                         x:Name="QueueIndicatorCombo"

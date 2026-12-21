@@ -74,7 +74,7 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
             </Canvas>
-            <!-- 队列左侧页面指示器（半透明指示灯 / 滚动条）：不改变卡片尺寸测量，命中区随渲染帧同步。 -->
+            <!-- 队列旁页面指示器（半透明指示灯 / 滚动条）：不改变卡片尺寸测量，优先显示在右侧、空间不足移至左侧。 -->
             <Canvas x:Name="QueueIndicatorCanvas" Grid.RowSpan="2">
                 <Grid x:Name="QueueIndicatorHost"
                       Background="Transparent"
