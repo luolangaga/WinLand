@@ -250,7 +250,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="队列翻页方式" />
-                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="单张轮换只切换最末端那张卡；整页翻页每次切换整屏队列卡片" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="单张轮换只切换末端卡片；整页翻页每次切换整屏卡片；平滑滚动支持连续滚动卡片列表" />
                     </StackPanel>
                     <ComboBox
                         x:Name="QueuePageModeCombo"
@@ -262,6 +262,30 @@
                         SelectionChanged="QueuePageModeCombo_SelectionChanged">
                         <ComboBoxItem Content="单张轮换" />
                         <ComboBoxItem Content="整页翻页" />
+                        <ComboBoxItem Content="平滑滚动" />
+                    </ComboBox>
+                </Grid>
+                <Border Style="{StaticResource SettingsRowDivider}" />
+                <Grid Style="{StaticResource SettingsRowGrid}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="队列页面指示器" />
+                        <TextBlock Style="{StaticResource SettingsRowHint}" Text="在队列左侧显示半透明指示灯（平滑滚动下替换为滚动条）；自动隐藏时在翻页或滚动后显示 1.5 秒，悬停时主动显示" />
+                    </StackPanel>
+                    <ComboBox
+                        x:Name="QueueIndicatorCombo"
+                        Grid.Column="1"
+                        Width="156"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="QueueIndicatorCombo"
+                        AutomationProperties.Name="队列页面指示器显示模式"
+                        SelectionChanged="QueueIndicatorCombo_SelectionChanged">
+                        <ComboBoxItem Content="无" />
+                        <ComboBoxItem Content="常驻显示" />
+                        <ComboBoxItem Content="自动隐藏" />
                     </ComboBox>
                 </Grid>
             </StackPanel>

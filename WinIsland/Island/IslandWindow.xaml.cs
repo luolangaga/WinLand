@@ -402,7 +402,14 @@ public sealed partial class IslandWindow : Window
             if (_dropping || !_expanded || queue.Count <= EffectiveQueueVisibleCards(queue)) return;
             var delta = e.GetCurrentPoint(QueuePanel).Properties.MouseWheelDelta;
             if (delta == 0) return;
-            PageQueue(delta < 0 ? 1 : -1);
+            if (CurrentPageMode == QueuePageMode.Scroll)
+            {
+                ScrollQueueByWheel(delta);
+            }
+            else
+            {
+                PageQueue(delta < 0 ? 1 : -1);
+            }
             e.Handled = true;
         };
 
@@ -531,6 +538,9 @@ public sealed partial class IslandWindow : Window
             DisplayResolver.DisplaysInvalidated -= OnDisplaysInvalidatedFromAnyThread;
             _input.Dispose();
             StopSizeMotion();
+            StopSmoothScroll();
+            _indicatorHideTimer?.Stop();
+            StopIndicatorFade();
             _islandFade?.Stop();
             SettleContentSwap();
             StopPositionSlide();
@@ -623,8 +633,9 @@ public sealed partial class IslandWindow : Window
         _tempTimer.Start();
 
         // 收起时先安全拆卸队列，再收起主岛（翻页位不动：临时消息结束后还能回到那张卡）
-        TeardownQueue();
         _expanded = false;
+        ResetExpandedQueueTransientState();
+        TeardownQueue();
 
         // 内容交接（旧内容淡出 → 新内容淡入）与尺寸 morph 同时开始：两者同拍落地才像"一次换气"
         SwapContent(content, animate: true);
@@ -798,8 +809,9 @@ public sealed partial class IslandWindow : Window
         {
             // 先摘掉「在场」状态：看门狗与前台监听不会再尝试把岛顶回置顶层（会盖住聚光卡）
             _shown = false;
-            TeardownQueue();
             _expanded = false;
+            ResetExpandedQueueTransientState();
+            TeardownQueue();
             _tempCard = null;
             _hoverIntent.Stop();
             ClearDropSession();
@@ -1045,7 +1057,7 @@ public sealed partial class IslandWindow : Window
         if (SystemBackdrop is not TransparentBackdrop) SystemBackdrop = new TransparentBackdrop();
     }
 
-    /// <summary>就地刷新队列卡片与翻页按钮的外观（不重放形态动画）。</summary>
+    /// <summary>就地刷新队列卡片、翻页按钮与左侧页面指示器的外观（不重放形态动画）。</summary>
     private void RefreshQueueStyle()
     {
         foreach (var surface in _queueSurfaces)
@@ -1054,7 +1066,13 @@ public sealed partial class IslandWindow : Window
             surface.SetRadius(IslandStyle.ResolveQueueRadius(_style, surface.RestingHeight, _radiusScale));
         }
 
+        if (_queueScrollViewport != null && _queueViewportClipGeo != null)
+        {
+            UpdateScrollViewportClipRadius(_queueViewportClipGeo, _queueScrollViewport.Width, _queueScrollViewport.Height, _scrollCardHeight);
+        }
+
         _pager?.ApplyStyle(_style, _materialApplied, _light);
+        if (_expanded) RebuildQueueIndicator();
     }
 
     public void ShowIsland()
@@ -1495,8 +1513,20 @@ public sealed partial class IslandWindow : Window
             ? pos.Y + _windowPhysH - (Pad + _currentTotalSize.Height) * s
             : pos.Y + Pad * s;
         const double slack = 6;
-        return pt.X >= ix - slack && pt.X <= ix + iw + slack
-               && pt.Y >= iy - slack && pt.Y <= iy + ih + slack;
+        if (pt.X >= ix - slack && pt.X <= ix + iw + slack
+            && pt.Y >= iy - slack && pt.Y <= iy + ih + slack)
+        {
+            return true;
+        }
+
+        if (_expanded && _hitRects.Count > 0)
+        {
+            var hit = IslandScreenRect();
+            return pt.X >= hit.Left - slack && pt.X <= hit.Right + slack
+                   && pt.Y >= hit.Top - slack && pt.Y <= hit.Bottom + slack;
+        }
+
+        return false;
     }
 
     #endregion

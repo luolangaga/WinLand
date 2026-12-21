@@ -74,6 +74,20 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
             </Canvas>
+            <!-- 队列左侧页面指示器（半透明指示灯 / 滚动条）：不改变卡片尺寸测量，命中区随渲染帧同步。 -->
+            <Canvas x:Name="QueueIndicatorCanvas" Grid.RowSpan="2">
+                <Grid x:Name="QueueIndicatorHost"
+                      Background="Transparent"
+                      Visibility="Collapsed"
+                      Opacity="0"
+                      PointerEntered="QueueIndicatorHost_PointerEntered"
+                      PointerExited="QueueIndicatorHost_PointerExited"
+                      PointerPressed="QueueIndicatorHost_PointerPressed"
+                      PointerMoved="QueueIndicatorHost_PointerMoved"
+                      PointerReleased="QueueIndicatorHost_PointerReleased"
+                      PointerCaptureLost="QueueIndicatorHost_PointerCaptureLost"
+                      PointerWheelChanged="QueueIndicatorHost_PointerWheelChanged" />
+            </Canvas>
         </Grid>
     </Grid>
 </Window>

@@ -177,8 +177,9 @@ public sealed partial class IslandWindow
         w = Math.Max(w, DropPanelSize.Width);
         h = Math.Max(h, DropPanelSize.Height);
 
-        // 数量圆点两侧都预留：靠右模式在主岛左侧显示，开关/拖放不触发扩容。
-        w += 2 * (ActivityCountSize + ActivityCountGap);
+        // 数量圆点与队列左侧指示器两侧都预留：靠右模式圆点在主岛左侧、常规模式指示器在队列左侧，开关/拖放不触发扩容。
+        double sideExtent = Math.Max(ActivityCountSize + ActivityCountGap, IndicatorHitWidth + IndicatorGap);
+        w += 2 * sideExtent;
         return new Size(w + Pad * 2, h + Pad * 2);
     }
 
@@ -220,6 +221,7 @@ public sealed partial class IslandWindow
         {
             _expanded = false;
             _tempCard = null;
+            ResetExpandedQueueTransientState();
             TeardownQueue();
             SwapContent(_tempContent, animate: true);
             AnimateIslandSize(_tempSize, TemporaryMorphDuration, isTemporary: true);
@@ -232,6 +234,7 @@ public sealed partial class IslandWindow
             _expanded = false;
             // 没有活动内容了，常驻展开没有意义：留着它会让下一个注册的插件凭空自动展开
             ClearTouchExpand();
+            ResetExpandedQueueTransientState();
             TeardownQueue();
             SwapContent(_idleContent, animate: true);
             AnimateIslandSize(IdleSize, CollapseDuration);
@@ -272,6 +275,7 @@ public sealed partial class IslandWindow
             else
             {
                 _expanded = false;
+                ResetExpandedQueueTransientState();
                 TeardownQueue();
                 CompactOutgoingMain(live);
                 Size compact = CompactSizeOf(live);
@@ -294,6 +298,7 @@ public sealed partial class IslandWindow
             else
             {
                 _expanded = false;
+                ResetExpandedQueueTransientState();
                 TeardownQueue();
                 CompactOutgoingMain(live);
                 SwapContent(live.CompactContent ?? _idleContent, animate: true);
@@ -334,9 +339,9 @@ public sealed partial class IslandWindow
 
         var queue = QueueSource();
         int visible = EffectiveQueueVisibleCards(queue);
-        var items = QueueDisplayItems(queue, visible);
-        if (items.Count == 0)
+        if (queue.Count == 0)
         {
+            RebuildQueueIndicator();
             QueuePanel.Visibility = Visibility.Collapsed;
             UpdateHitRegion(force: true);
             return;
@@ -345,6 +350,17 @@ public sealed partial class IslandWindow
         double cardWidth = StackWidth();
         double cardHeight = QueueCardHeight(queue, visible);
         bool pager = queue.Count > visible;
+
+        if (CurrentPageMode == QueuePageMode.Scroll)
+        {
+            BuildSmoothScrollQueue(queue, visible, cardWidth, cardHeight, pager);
+            QueuePanel.Visibility = Visibility.Visible;
+            RebuildQueueIndicator();
+            UpdateHitRegion(force: true);
+            return;
+        }
+
+        var items = QueueDisplayItems(queue, visible);
         int rows = items.Count + (pager ? 1 : 0);
 
         // 行定义按实际需要一次性给足（旧卡片已在 TeardownQueue 里清空）：
@@ -375,6 +391,7 @@ public sealed partial class IslandWindow
         }
 
         QueuePanel.Visibility = Visibility.Visible;
+        RebuildQueueIndicator();
         UpdateHitRegion(force: true);
     }
 
@@ -444,11 +461,22 @@ public sealed partial class IslandWindow
     /// <summary>建翻页按钮：箭头指向远端，也就是「下一张/下一页从哪边来」。</summary>
     private QueuePager BuildQueuePager()
     {
+        string label = CurrentPageMode switch
+        {
+            QueuePageMode.Page => "下一页",
+            QueuePageMode.Scroll => "向下滚动",
+            _ => "下一个活动",
+        };
+        if (_bottomAnchored && CurrentPageMode == QueuePageMode.Scroll) label = "向上滚动";
         var pager = new QueuePager(
             QueuePagerSize,
             _bottomAnchored ? QueuePagerGlyphUp : QueuePagerGlyphDown,
-            FullPageQueue ? "下一页" : "下一个活动",
-            (_, _) => PageQueue());
+            label,
+            (_, _) =>
+            {
+                if (CurrentPageMode == QueuePageMode.Scroll) StepSmoothScrollPager();
+                else PageQueue();
+            });
         pager.ApplyStyle(_style, _materialApplied, _light);
         return pager;
     }
@@ -584,6 +612,11 @@ public sealed partial class IslandWindow
             AddScaleAnims(sb, incoming.ContentScale, PageEnterScale, 1, PageInDuration, PageInDelay);
         }
 
+        _scrollSavedLogicalOffset = -1;
+        MarkIndicatorRevealed();
+        RebuildQueueIndicator();
+        PulseQueueIndicator();
+
         var version = ++_pageAnimVersion;
         sb.Completed += (_, _) =>
         {
@@ -677,8 +710,10 @@ public sealed partial class IslandWindow
     private void TeardownQueue()
     {
         FinishQueuePage();
+        TeardownSmoothScrollViewport();
         _pager = null;
         _activeSlotSurfaces.Clear();
+        if (!_expanded) ResetExpandedQueueTransientState();
 
         if (_queueSurfaces.Count == 0)
         {
@@ -858,6 +893,7 @@ public sealed partial class IslandWindow
         // 先摘掉展开态：TeardownQueue 与下面的内容选择据此取到「小岛常驻」那一张
         // （不是展开主卡），否则收起后会停在主卡的视图上。
         _expanded = false;
+        ResetExpandedQueueTransientState();
 
         // 安全拆卸队列（停止动画 + 断开 Border.Child + 把常驻 View 放回 ContentHost）。
         // 翻页位不动：下次展开还是用户翻到的那张卡

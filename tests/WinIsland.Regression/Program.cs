@@ -244,6 +244,43 @@ try
             "Paged owner was lost when temp message prepended");
         return Task.CompletedTask;
     });
+    await Check("Queue indicator modes, dot steps, and smooth-scroll scrollbar metrics stay accurate", () => {
+        // Default indicator mode must be None ("无"); page modes parse single / page / scroll cleanly.
+        Require(QueueLayoutPolicy.ParseIndicatorMode(null) == QueueIndicatorMode.None, "Default indicator mode must be None");
+        Require(QueueLayoutPolicy.ParseIndicatorMode("always") == QueueIndicatorMode.Always, "Always indicator mode not parsed");
+        Require(QueueLayoutPolicy.ParseIndicatorMode("auto") == QueueIndicatorMode.Auto, "Auto indicator mode not parsed");
+        Require(QueueLayoutPolicy.ParsePageMode(null) == QueuePageMode.Single, "Default page mode must be Single");
+        Require(QueueLayoutPolicy.ParsePageMode("page") == QueuePageMode.Page, "Page mode not parsed");
+        Require(QueueLayoutPolicy.ParsePageMode("scroll") == QueuePageMode.Scroll, "Scroll mode not parsed");
+
+        var items = new[] { "a", "b", "c", "d", "e" };
+        // Single-card rotation with 5 items & 3 visible has 3 tail states (indices 2, 3, 4).
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Single, null, -1, 0, 3) == (3, 0),
+            "Single-card default dot state wrong");
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Single, "d", -1, 0, 3) == (3, 1),
+            "Single-card active dot did not track owner");
+        // Full-page mode with 5 items & 3 visible has 2 pages.
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Page, null, -1, 0, 3) == (2, 0),
+            "Full-page default dot state wrong");
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Page, "e", -1, 1, 3) == (2, 1),
+            "Full-page active dot did not track second page");
+        // No overflow => 0 dots.
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(new[] { "a", "b" }, QueuePageMode.Single, null, -1, 0, 3) == (0, 0),
+            "Non-overflow queue should report 0 indicator dots");
+
+        // Smooth-scroll viewport, max offset, owner restoration, and scrollbar thumb proportion:
+        double vp = QueueLayoutPolicy.ViewportHeight(5, 3, 150, 6);
+        double total = QueueLayoutPolicy.ScrollContentHeight(5, 150, 6);
+        double max = QueueLayoutPolicy.MaxScrollOffset(5, 3, 150, 6);
+        Require(vp == 462 && total == 774 && max == 312, $"Unexpected scroll heights: vp={vp}, total={total}, max={max}");
+        Require(QueueLayoutPolicy.ResolveLogicalScrollOffset(items, "d", -1, 3, 150, 6) == 156,
+            "Remembered owner did not map to expected scroll offset");
+        var (top0, h0) = QueueLayoutPolicy.ScrollbarThumb(vp, vp, total, 0, max);
+        var (topEnd, hEnd) = QueueLayoutPolicy.ScrollbarThumb(vp, vp, total, max, max);
+        Require(top0 == 0 && h0 > 200 && h0 < vp, "Scrollbar thumb size/start wrong");
+        Require(Math.Abs(topEnd + hEnd - vp) < 1e-6, "Scrollbar thumb did not reach end of track");
+        return Task.CompletedTask;
+    });
 
     // ---- 2.6 增量能力的兼容性 ----
 
