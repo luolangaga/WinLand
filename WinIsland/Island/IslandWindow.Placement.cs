@@ -681,6 +681,7 @@ public sealed partial class IslandWindow
                 _freeBandsDirty = true;
                 return;
             }
+            GrowCanvasIfNeeded();
             ApplyCanvasBounds();
             RefreshFreeBands(force: true);
         });
@@ -795,6 +796,7 @@ public sealed partial class IslandWindow
             return false;
         }
 
+        GrowCanvasIfNeeded();
         ApplyCanvasBounds();
         RefreshFreeBands(force: true);
         return true;
@@ -1290,17 +1292,17 @@ public sealed partial class IslandWindow
 
         if (!key.StartsWith("island.", StringComparison.Ordinal)) return;
 
-        if (key is "island.fitQueueContent" or QueueLayoutPolicy.HeightLimitKey)
+        if (key is QueueLayoutPolicy.FitContentKey or QueueLayoutPolicy.HeightLimitKey or QueueLayoutPolicy.PageModeKey)
         {
-            void RefreshQueueHeight()
+            void RefreshQueueLayout()
             {
                 if (_dropping || !_expanded) return;
                 EnsureCanvas();
                 _currentTotalSize = ComputeTotalSize(true);
                 BuildQueue();
             }
-            if (DispatcherQueue.HasThreadAccess) RefreshQueueHeight();
-            else DispatcherQueue.TryEnqueue(RefreshQueueHeight);
+            if (DispatcherQueue.HasThreadAccess) RefreshQueueLayout();
+            else DispatcherQueue.TryEnqueue(RefreshQueueLayout);
             return;
         }
 

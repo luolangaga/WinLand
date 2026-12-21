@@ -186,6 +186,64 @@ try
         Require(QueueLayoutPolicy.CardHeight(140, 760, 104, 8, 3, 8, 6, 28) == 140, "Normal plugin grew");
         return Task.CompletedTask;
     });
+    await Check("High-DPI display adaptively lowers visible queue cards so cards stay unclipped", () => {
+        // 2560x1600 @ 200% DPI: work area ~752 DIP, minus 2*Pad(48) and offset(6) => 698 DIP available.
+        // Main island 150 DIP + 3 queue cards of 208 DIP (e.g. MediaDeck) cannot fit 3 cards at full height,
+        // so adaptive policy drops visible queue cards from 3 to 2 (3 total on screen) and renders full 208 DIP.
+        int visible200 = QueueLayoutPolicy.VisibleCards(208, 698, 150, 4, 3, 8, 6, 32);
+        Require(visible200 == 2, $"Expected 2 visible queue cards on 2560x1600@200%, got {visible200}");
+        double card200 = QueueLayoutPolicy.CardHeight(208, 698, 150, 4, visible200, 8, 6, 32);
+        Require(card200 == 208, $"Expected full 208 DIP card height, got {card200}");
+        Require(QueueLayoutPolicy.TotalHeight(150, 4, visible200, card200, 8, 6, 32) <= 698, "Adaptive 2-card stack overflowed");
+
+        // When count == 3 and 3 cards don't fit at 208 DIP, dropping to visible == 2 must account for the pager button appearing.
+        int visible3Items = QueueLayoutPolicy.VisibleCards(208, 698, 150, 3, 3, 8, 6, 32);
+        Require(visible3Items == 2, $"Expected 3 queue items to adapt to 2 visible + pager, got {visible3Items}");
+        Require(QueueLayoutPolicy.CardHeight(208, 698, 150, 3, visible3Items, 8, 6, 32) == 208, "Pager overhead clipped 2-card fallback");
+
+        // Standard 148-150 DIP plugins still fit all 3 queue cards (4 total) on 2560x1600@200%.
+        Require(QueueLayoutPolicy.VisibleCards(150, 698, 150, 5, 3, 8, 6, 32) == 3, "150 DIP cards should still fit 3 queue slots");
+
+        // On larger desktop viewport (e.g. 1440p@125% => ~1050 DIP available), 208 DIP cards keep all 3 queue slots.
+        Require(QueueLayoutPolicy.VisibleCards(208, 1050, 150, 5, 3, 8, 6, 32) == 3, "Large display should keep 3 visible queue cards");
+
+        // Very tall unclipped card (355 DIP, fitContent: true) on 698 DIP viewport adapts down to 1 queue card at full 355 DIP.
+        int visibleTall = QueueLayoutPolicy.VisibleCards(355, 698, 150, 4, 3, 8, 6, 32, fitContent: true);
+        Require(visibleTall == 1, $"Expected 1 visible queue card for 355 DIP fitContent, got {visibleTall}");
+        Require(QueueLayoutPolicy.CardHeight(355, 698, 150, 4, visibleTall, 8, 6, 32, fitContent: true) == 355, "355 DIP card was still clipped");
+
+        // Fresh startup (_tailIndex = -1) with adaptive visible == 2 in single-card mode must show [0, 1], not skip index 1.
+        var singleAdaptive = QueueLayoutPolicy.SelectVisibleIndices(new[] { "a", "b", "c", "d" },
+            fullPage: false, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 2);
+        Require(singleAdaptive.SequenceEqual(new[] { 0, 1 }), "Adaptive single-card mode skipped second card");
+        return Task.CompletedTask;
+    });
+    await Check("Full-page queue paging turns entire visible slices, keeps slot geometry stable, and remembers owner", () => {
+        var six = new[] { "a", "b", "c", "d", "e", "f" };
+        Require(QueueLayoutPolicy.PageCount(6, 3) == 2, "Wrong page count for 6/3");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(six, true, null, -1, 0, 3).SequenceEqual(new[] { 0, 1, 2 }),
+            "Page 0 slice wrong");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(six, true, "f", -1, 1, 3).SequenceEqual(new[] { 3, 4, 5 }),
+            "Page 1 slice wrong");
+
+        // Partial last page (5 items, 3 visible) keeps 3 slots filled ([2, 3, 4]) so pager button & hit shape never jump.
+        var five = new[] { "a", "b", "c", "d", "e" };
+        Require(QueueLayoutPolicy.PageCount(5, 3) == 2, "Wrong page count for 5/3");
+        Require(QueueLayoutPolicy.PageStart(5, 3, 1) == 2, "Partial last page should clamp start to count - visible");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(five, true, "e", -1, 1, 3).SequenceEqual(new[] { 2, 3, 4 }),
+            "Clamped last page slice wrong");
+
+        // Owner tracking across reorder/removal and adaptive visible == 2:
+        var four = new[] { "a", "b", "c", "d" };
+        Require(QueueLayoutPolicy.SelectVisibleIndices(four, true, "d", -1, 1, 2).SequenceEqual(new[] { 2, 3 }),
+            "2-card full page did not follow owner");
+        var withTempMsg = new[] { "(message)", "a", "b", "c", "d" };
+        Require(QueueLayoutPolicy.SelectVisibleIndices(withTempMsg, true, null, -1, 0, 2).SequenceEqual(new[] { 0, 1 }),
+            "Default page 0 must keep prepended temp message visible at slot 0");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(withTempMsg, true, "d", -1, 1, 2).SequenceEqual(new[] { 3, 4 }),
+            "Paged owner was lost when temp message prepended");
+        return Task.CompletedTask;
+    });
 
     // ---- 2.6 增量能力的兼容性 ----
 

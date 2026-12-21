@@ -64,7 +64,9 @@ public sealed partial class GeneralSettingsPage : UserControl
         QueueHeightBox.Minimum = QueueLayoutPolicy.MinHeightLimit;
         QueueHeightBox.Maximum = QueueLayoutPolicy.MaxHeightLimit;
         QueueHeightBox.Value = _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit);
-        FitQueueToggle.IsOn = _settings.Get("island.fitQueueContent", false);
+        FitQueueToggle.IsOn = _settings.Get(QueueLayoutPolicy.FitContentKey, false);
+        QueuePageModeCombo.SelectedIndex = QueueLayoutPolicy.IsFullPageMode(
+            _settings.Get(QueueLayoutPolicy.PageModeKey, QueueLayoutPolicy.PageModeSingle)) ? 1 : 0;
         ActivityCountToggle.IsOn = _settings.Get("island.showActivityCount", true);
         DropToggle.IsOn = _settings.Get("island.dropEnabled", true);
         var dock = _settings.Get(BottomDockKey, "overlay");
@@ -483,7 +485,16 @@ public sealed partial class GeneralSettingsPage : UserControl
     private void FitQueueToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _settings.Set("island.fitQueueContent", FitQueueToggle.IsOn);
+        _settings.Set(QueueLayoutPolicy.FitContentKey, FitQueueToggle.IsOn);
+    }
+
+    private void QueuePageModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        string mode = QueuePageModeCombo.SelectedIndex == 1
+            ? QueueLayoutPolicy.PageModePage
+            : QueueLayoutPolicy.PageModeSingle;
+        _settings.Set(QueueLayoutPolicy.PageModeKey, mode);
     }
 
     private void ActivityCountToggle_Toggled(object sender, RoutedEventArgs e)
