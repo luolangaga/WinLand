@@ -111,10 +111,14 @@ public sealed partial class IslandWindow
             Width = cardWidth,
             Height = viewportHeight,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            // UIElement.Clip 负责裁剪 XAML 命中测试（Composition 的 Visual.Clip 只裁渲染不裁命中，
+            // 否则滚出视口边界的队列卡片会盖在主岛或翻页按钮上拦截点击）。
+            Clip = new RectangleGeometry { Rect = new Rect(0, 0, cardWidth, viewportHeight) },
         };
         viewport.Children.Add(canvas);
 
-        var visual = ElementCompositionPreview.GetElementVisual(viewport);
+        // 圆角几何裁剪挂在内层 canvas 的 Visual 上，避免与外层 viewport 的 UIElement.Clip 抢同一个 Visual.Clip。
+        var visual = ElementCompositionPreview.GetElementVisual(canvas);
         var clipGeo = visual.Compositor.CreateRoundedRectangleGeometry();
         UpdateScrollViewportClipRadius(clipGeo, cardWidth, viewportHeight, cardHeight);
         visual.Clip = visual.Compositor.CreateGeometricClip(clipGeo);
@@ -140,8 +144,10 @@ public sealed partial class IslandWindow
 
             var surface = CreateQueueCard(item.Owner, contentForCard, cardWidth, cardHeight);
             double baseY = (_bottomAnchored ? (q - 1 - i) : i) * pitch;
+            double top = baseY - _scrollCurrentOffset;
             Canvas.SetLeft(surface.Border, 0);
-            Canvas.SetTop(surface.Border, baseY - _scrollCurrentOffset);
+            Canvas.SetTop(surface.Border, top);
+            surface.Border.IsHitTestVisible = top + cardHeight > 0.5 && top < viewportHeight - 0.5;
             canvas.Children.Add(surface.Border);
             _queueSurfaces.Add(surface);
             AnimateMorphView(surface.Owner ?? "(未知)", surface.MorphView, expand: true,
@@ -301,7 +307,11 @@ public sealed partial class IslandWindow
         for (int i = 0; i < q; i++)
         {
             double baseY = (_bottomAnchored ? (q - 1 - i) : i) * pitch;
-            Canvas.SetTop(_queueSurfaces[i].Border, baseY - _scrollCurrentOffset);
+            double top = baseY - _scrollCurrentOffset;
+            var border = _queueSurfaces[i].Border;
+            Canvas.SetTop(border, top);
+            bool inViewport = top + _scrollCardHeight > 0.5 && top < _scrollViewportHeight - 0.5;
+            if (border.IsHitTestVisible != inViewport) border.IsHitTestVisible = inViewport;
         }
     }
 
