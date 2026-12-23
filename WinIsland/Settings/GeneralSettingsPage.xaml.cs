@@ -64,7 +64,12 @@ public sealed partial class GeneralSettingsPage : UserControl
         QueueHeightBox.Minimum = QueueLayoutPolicy.MinHeightLimit;
         QueueHeightBox.Maximum = QueueLayoutPolicy.MaxHeightLimit;
         QueueHeightBox.Value = _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit);
-        FitQueueToggle.IsOn = _settings.Get("island.fitQueueContent", false);
+        FitQueueToggle.IsOn = _settings.Get(QueueLayoutPolicy.FitContentKey, false);
+        QueuePageModeCombo.SelectedIndex = (int)QueueLayoutPolicy.ParsePageMode(
+            _settings.Get(QueueLayoutPolicy.PageModeKey, QueueLayoutPolicy.PageModeSingle));
+        QueueIndicatorCombo.SelectedIndex = (int)QueueLayoutPolicy.ParseIndicatorMode(
+            _settings.Get(QueueLayoutPolicy.IndicatorModeKey, QueueLayoutPolicy.IndicatorModeNone));
+        ResetQueuePageToggle.IsOn = _settings.Get(QueueLayoutPolicy.ResetOnOpenKey, false);
         ActivityCountToggle.IsOn = _settings.Get("island.showActivityCount", true);
         DropToggle.IsOn = _settings.Get("island.dropEnabled", true);
         var dock = _settings.Get(BottomDockKey, "overlay");
@@ -483,7 +488,37 @@ public sealed partial class GeneralSettingsPage : UserControl
     private void FitQueueToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _settings.Set("island.fitQueueContent", FitQueueToggle.IsOn);
+        _settings.Set(QueueLayoutPolicy.FitContentKey, FitQueueToggle.IsOn);
+    }
+
+    private void QueuePageModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var mode = QueuePageModeCombo.SelectedIndex switch
+        {
+            1 => QueuePageMode.Page,
+            2 => QueuePageMode.Scroll,
+            _ => QueuePageMode.Single,
+        };
+        _settings.Set(QueueLayoutPolicy.PageModeKey, QueueLayoutPolicy.FormatPageMode(mode));
+    }
+
+    private void QueueIndicatorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var mode = QueueIndicatorCombo.SelectedIndex switch
+        {
+            1 => QueueIndicatorMode.Always,
+            2 => QueueIndicatorMode.Auto,
+            _ => QueueIndicatorMode.None,
+        };
+        _settings.Set(QueueLayoutPolicy.IndicatorModeKey, QueueLayoutPolicy.FormatIndicatorMode(mode));
+    }
+
+    private void ResetQueuePageToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Set(QueueLayoutPolicy.ResetOnOpenKey, ResetQueuePageToggle.IsOn);
     }
 
     private void ActivityCountToggle_Toggled(object sender, RoutedEventArgs e)

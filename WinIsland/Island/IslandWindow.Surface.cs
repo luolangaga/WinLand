@@ -193,7 +193,7 @@ public sealed partial class IslandWindow
     {
         private readonly FontIcon _glyph;
 
-        public QueuePager(double size, string glyph, RoutedEventHandler clicked)
+        public QueuePager(double size, string glyph, string label, RoutedEventHandler clicked)
         {
             _glyph = new FontIcon
             {
@@ -218,7 +218,7 @@ public sealed partial class IslandWindow
             };
             button.Click += clicked;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "QueueNext");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "下一个活动");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
 
             Border = new Border
             {
@@ -228,7 +228,7 @@ public sealed partial class IslandWindow
                 CornerRadius = new CornerRadius(size / 2),
                 Child = button,
             };
-            ToolTipService.SetToolTip(Border, "下一个活动");
+            ToolTipService.SetToolTip(Border, label);
         }
 
         /// <summary>面板里的那个 Border：点击形状按它的矩形与圆角生成。</summary>

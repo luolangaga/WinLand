@@ -28,8 +28,8 @@ public sealed partial class IslandWindow : Window
     private const double Pad = 24;
     /// <summary>岛体与展开队列之间的间距（与 XAML 里 IslandStack 的 RowSpacing 一致）。</summary>
     private const double QueueSpacing = 8;
-    /// <summary>展开队列一屏显示几张卡：前面几张固定，最后一张是翻页位（队列表太长时由按钮翻）。</summary>
-    private const int QueueVisibleCards = 3;
+    /// <summary>展开队列一屏最多显示几张卡（实际同屏张数会按屏幕可用高度自适应缩减到 1..3，见 <see cref="EffectiveQueueVisibleCards"/>）。</summary>
+    private const int QueueVisibleCards = QueueLayoutPolicy.MaxVisibleCards;
     /// <summary>队列卡片之间、以及最后一张卡与翻页按钮之间的间距。</summary>
     private const double QueueCardGap = 6;
     /// <summary>队列翻页按钮的直径（正圆）。</summary>
@@ -208,18 +208,21 @@ public sealed partial class IslandWindow : Window
     private readonly IslandSurface _mainSurface;
     private readonly List<IslandSurface> _queueSurfaces = new();
     /// <summary>
-    /// 翻页位（展开队列最后一张卡）指向的队列下标与卡面主人（插件 id）。插件 SetLive 刷新会不断重建队列、
-    /// 优先级调整会改变顺序，所以这两个值绝不在重建或收起时重置 —— 用户翻到的那张卡要一直记得住：
-    /// 重新展开时先按主人定位它，定位不到（插件不在了/被排进固定位）才退回下标。
+    /// 队列翻页记忆：记录用户翻到的目标活动（插件 id）以及兜底下标/页码。插件 SetLive 刷新会不断重建队列、
+    /// 优先级调整会改变顺序，所以这些值绝不在重建或收起时重置 —— 重新展开时先按主人定位它，
+    /// 定位不到（插件不在了/单卡模式下被排进固定位）才退回兜底位置。
+    /// <c>_tailIndex = -1</c> 表示尚未手动翻页，默认随当前自适应同屏张数落到 <c>visible - 1</c>。
     /// </summary>
-    private int _tailIndex = QueueVisibleCards - 1;
+    private int _tailIndex = -1;
+    private int _pageIndex;
     private string? _tailOwner;
-    /// <summary>翻页位当前的卡面（与 <see cref="_tailIndex"/> 同源，翻页动画收尾时要用）。</summary>
-    private IslandSurface? _tailSurface;
-    /// <summary>队列翻页按钮（队列超过 <see cref="QueueVisibleCards"/> 条时才存在）。</summary>
+    /// <summary>当前一屏各槽位的在场卡面（按离岛由近到远排列；翻页切换与动画收尾按槽位更新）。</summary>
+    private readonly List<IslandSurface> _activeSlotSurfaces = new();
+    /// <summary>队列翻页按钮（队列超出当前屏幕同屏张数时才存在）。</summary>
     private QueuePager? _pager;
-    /// <summary>翻页动画：正在退场的旧卡、动画本体与防串台版本号。</summary>
-    private IslandSurface? _pageOutgoing;
+    /// <summary>翻页动画：正在退场的旧卡、正在叠入的新卡、动画本体与防串台版本号。</summary>
+    private readonly List<IslandSurface> _pageOutgoings = new();
+    private readonly List<IslandSurface> _pageIncomings = new();
     private Storyboard? _pageAnim;
     private int _pageAnimVersion;
     private readonly Ellipse _idleDot;
@@ -395,10 +398,18 @@ public sealed partial class IslandWindow : Window
         InitializeComponent();
         QueuePanel.PointerWheelChanged += (_, e) =>
         {
-            if (_dropping || !_expanded || QueueSource().Count <= QueueVisibleCards) return;
+            var queue = QueueSource();
+            if (_dropping || !_expanded || queue.Count <= EffectiveQueueVisibleCards(queue)) return;
             var delta = e.GetCurrentPoint(QueuePanel).Properties.MouseWheelDelta;
             if (delta == 0) return;
-            PageQueueTail(delta < 0 ? 1 : -1);
+            if (CurrentPageMode == QueuePageMode.Scroll)
+            {
+                ScrollQueueByWheel(delta);
+            }
+            else
+            {
+                PageQueue(delta < 0 ? 1 : -1);
+            }
             e.Handled = true;
         };
 
@@ -477,7 +488,13 @@ public sealed partial class IslandWindow : Window
             root.Changed += (_, _) =>
             {
                 if (Math.Abs(Scale - _appliedScale) < 0.001) return;
+                GrowCanvasIfNeeded();
                 ApplyCanvasBounds();
+                if (_expanded && !_dropping)
+                {
+                    _currentTotalSize = ComputeTotalSize(true);
+                    BuildQueue();
+                }
             };
         };
 
@@ -521,6 +538,9 @@ public sealed partial class IslandWindow : Window
             DisplayResolver.DisplaysInvalidated -= OnDisplaysInvalidatedFromAnyThread;
             _input.Dispose();
             StopSizeMotion();
+            StopSmoothScroll();
+            _indicatorHideTimer?.Stop();
+            StopIndicatorFade();
             _islandFade?.Stop();
             SettleContentSwap();
             StopPositionSlide();
@@ -538,8 +558,16 @@ public sealed partial class IslandWindow : Window
         IslandRoot.Width = IdleSize.Width;
         IslandRoot.Height = IdleSize.Height;
         SetContentImmediate(_idleContent);
-        // 上次翻到的那个活动（插件 id）：队列再展开时优先回到它（可能已被卸载/降级，定位不到就退回默认位）
-        _tailOwner = _settings.Get<string?>(QueueTailKey, null);
+        // 上次翻到的那个活动（插件 id）：未开启自动重置时，队列再展开优先回到它；开启自动重置则始终从最高优先级起步
+        if (ResetQueueOnOpen)
+        {
+            ResetQueuePagingState(clearPersisted: true);
+        }
+        else
+        {
+            _tailOwner = _settings.Get<string?>(QueueTailKey, null);
+            if (string.IsNullOrEmpty(_tailOwner)) _tailOwner = null;
+        }
         // 小岛常驻被滚轮钉住的那张：同样按插件 id 记忆
         _pinnedCompactOwner = _settings.Get<string?>(CompactPinKey, null);
         // 岛体规则必须在看门狗起来之前读进来（ApplyPositionMode 会启动它）
@@ -612,8 +640,9 @@ public sealed partial class IslandWindow : Window
         _tempTimer.Start();
 
         // 收起时先安全拆卸队列，再收起主岛（翻页位不动：临时消息结束后还能回到那张卡）
-        TeardownQueue();
         _expanded = false;
+        ResetExpandedQueueTransientState();
+        TeardownQueue();
 
         // 内容交接（旧内容淡出 → 新内容淡入）与尺寸 morph 同时开始：两者同拍落地才像"一次换气"
         SwapContent(content, animate: true);
@@ -672,8 +701,13 @@ public sealed partial class IslandWindow : Window
         ApplyDropSetting();
         ApplyScaleSettings();
         UpdateVisibility();
-        EnsureCanvas();
+        GrowCanvasIfNeeded();
         ApplyCanvasBounds();
+        if (_expanded && !_dropping)
+        {
+            _currentTotalSize = ComputeTotalSize(true);
+            BuildQueue();
+        }
         UpdateFullscreenState(force: true);
     }
 
@@ -782,8 +816,9 @@ public sealed partial class IslandWindow : Window
         {
             // 先摘掉「在场」状态：看门狗与前台监听不会再尝试把岛顶回置顶层（会盖住聚光卡）
             _shown = false;
-            TeardownQueue();
             _expanded = false;
+            ResetExpandedQueueTransientState();
+            TeardownQueue();
             _tempCard = null;
             _hoverIntent.Stop();
             ClearDropSession();
@@ -1029,7 +1064,7 @@ public sealed partial class IslandWindow : Window
         if (SystemBackdrop is not TransparentBackdrop) SystemBackdrop = new TransparentBackdrop();
     }
 
-    /// <summary>就地刷新队列卡片与翻页按钮的外观（不重放形态动画）。</summary>
+    /// <summary>就地刷新队列卡片、翻页按钮与左侧页面指示器的外观（不重放形态动画）。</summary>
     private void RefreshQueueStyle()
     {
         foreach (var surface in _queueSurfaces)
@@ -1038,7 +1073,13 @@ public sealed partial class IslandWindow : Window
             surface.SetRadius(IslandStyle.ResolveQueueRadius(_style, surface.RestingHeight, _radiusScale));
         }
 
+        if (_queueScrollViewport != null && _queueViewportClipGeo != null)
+        {
+            UpdateScrollViewportClipRadius(_queueViewportClipGeo, _queueScrollViewport.Width, _queueScrollViewport.Height, _scrollCardHeight);
+        }
+
         _pager?.ApplyStyle(_style, _materialApplied, _light);
+        if (_expanded) RebuildQueueIndicator();
     }
 
     public void ShowIsland()
@@ -1479,8 +1520,20 @@ public sealed partial class IslandWindow : Window
             ? pos.Y + _windowPhysH - (Pad + _currentTotalSize.Height) * s
             : pos.Y + Pad * s;
         const double slack = 6;
-        return pt.X >= ix - slack && pt.X <= ix + iw + slack
-               && pt.Y >= iy - slack && pt.Y <= iy + ih + slack;
+        if (pt.X >= ix - slack && pt.X <= ix + iw + slack
+            && pt.Y >= iy - slack && pt.Y <= iy + ih + slack)
+        {
+            return true;
+        }
+
+        if (_expanded && _hitRects.Count > 0)
+        {
+            var hit = IslandScreenRect();
+            return pt.X >= hit.Left - slack && pt.X <= hit.Right + slack
+                   && pt.Y >= hit.Top - slack && pt.Y <= hit.Bottom + slack;
+        }
+
+        return false;
     }
 
     #endregion

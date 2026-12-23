@@ -681,6 +681,7 @@ public sealed partial class IslandWindow
                 _freeBandsDirty = true;
                 return;
             }
+            GrowCanvasIfNeeded();
             ApplyCanvasBounds();
             RefreshFreeBands(force: true);
         });
@@ -795,6 +796,7 @@ public sealed partial class IslandWindow
             return false;
         }
 
+        GrowCanvasIfNeeded();
         ApplyCanvasBounds();
         RefreshFreeBands(force: true);
         return true;
@@ -885,7 +887,39 @@ public sealed partial class IslandWindow
             AddMaterialBounds(ActivityCountBadge);
         }
 
-        // 队列小岛：各子元素的实际布局矩形与圆角（DIP → 物理）
+        // 队列小岛：各子元素的实际布局矩形与圆角（DIP → 物理）。
+        // 平滑滚动模式下卡片位于裁剪视口内，命中区与材质遮罩必须与视口矩形求交，避免滚出边界的部分露出白块。
+        if (QueuePanel.Visibility == Visibility.Visible && _queueScrollViewport is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } vp)
+        {
+            var vpBox = vp.TransformToVisual(RootGrid).TransformBounds(new Rect(0, 0, vp.ActualWidth, vp.ActualHeight));
+            foreach (var surface in _queueSurfaces)
+            {
+                var card = surface.Border;
+                if (!card.IsLoaded || card.Visibility != Visibility.Visible || card.ActualWidth <= 0 || card.ActualHeight <= 0)
+                    continue;
+
+                var box = card.TransformToVisual(RootGrid).TransformBounds(new Rect(0, 0, card.ActualWidth, card.ActualHeight));
+                double left = Math.Max(box.Left, vpBox.Left);
+                double top = Math.Max(box.Top, vpBox.Top);
+                double right = Math.Min(box.Right, vpBox.Right);
+                double bottom = Math.Min(box.Bottom, vpBox.Bottom);
+                double visW = right - left;
+                double visH = bottom - top;
+                if (visW < 2 || visH < 2) continue;
+
+                double radiusDip = Math.Min(card.CornerRadius.TopLeft, Math.Min(visW, visH) / 2.0);
+                rects.Add(GrowShape(new ShapeRect(
+                    (int)Math.Round(left * dpi), (int)Math.Round(top * dpi),
+                    (int)Math.Round(right * dpi), (int)Math.Round(bottom * dpi),
+                    (int)Math.Round(radiusDip * s)), s));
+                if (_materialApplied)
+                {
+                    materialBounds.Add(((float)(left * dpi), (float)(top * dpi),
+                        (float)(visW * dpi), (float)(visH * dpi), (float)(radiusDip * s)));
+                }
+            }
+        }
+
         foreach (var child in QueuePanel.Children)
         {
             if (QueuePanel.Visibility != Visibility.Visible || child is not Border card
@@ -899,6 +933,11 @@ public sealed partial class IslandWindow
                 (int)Math.Round((box.X + box.Width) * dpi), (int)Math.Round((box.Y + box.Height) * dpi),
                 (int)Math.Round(card.CornerRadius.TopLeft * s)), s));
             AddMaterialBounds(card, box);
+        }
+
+        if (UpdateQueueIndicatorShape(s) is { } indicatorRect)
+        {
+            rects.Add(GrowShape(indicatorRect, s));
         }
 
         // Update even when integer input bounds haven't changed: the material follows
@@ -1290,17 +1329,24 @@ public sealed partial class IslandWindow
 
         if (!key.StartsWith("island.", StringComparison.Ordinal)) return;
 
-        if (key is "island.fitQueueContent" or QueueLayoutPolicy.HeightLimitKey)
+        if (key is QueueLayoutPolicy.FitContentKey or QueueLayoutPolicy.HeightLimitKey
+            or QueueLayoutPolicy.PageModeKey or QueueLayoutPolicy.IndicatorModeKey
+            or QueueLayoutPolicy.ResetOnOpenKey)
         {
-            void RefreshQueueHeight()
+            void RefreshQueueLayout()
             {
+                if (key == QueueLayoutPolicy.ResetOnOpenKey && ResetQueueOnOpen)
+                {
+                    ResetQueuePagingState(clearPersisted: true);
+                }
                 if (_dropping || !_expanded) return;
+                if (key == QueueLayoutPolicy.PageModeKey) _scrollSavedLogicalOffset = -1;
                 EnsureCanvas();
                 _currentTotalSize = ComputeTotalSize(true);
                 BuildQueue();
             }
-            if (DispatcherQueue.HasThreadAccess) RefreshQueueHeight();
-            else DispatcherQueue.TryEnqueue(RefreshQueueHeight);
+            if (DispatcherQueue.HasThreadAccess) RefreshQueueLayout();
+            else DispatcherQueue.TryEnqueue(RefreshQueueLayout);
             return;
         }
 

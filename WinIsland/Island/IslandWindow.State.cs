@@ -32,45 +32,34 @@ public sealed partial class IslandWindow
         var queue = QueueSource();
         if (expanded && queue.Count > 0)
         {
+            int visible = EffectiveQueueVisibleCards(queue);
             // 单列：宽度恒为主岛宽（翻页按钮更窄、水平居中），高度 = 主岛 + 一屏卡片 +（有按钮时的）按钮行
-            double height = QueueLayoutPolicy.TotalHeight(main.Height, queue.Count, QueueVisibleCards,
-                QueueCardHeight(), QueueSpacing, QueueCardGap, QueuePagerSize);
+            double height = QueueLayoutPolicy.TotalHeight(main.Height, queue.Count, visible,
+                QueueCardHeight(queue, visible), QueueSpacing, QueueCardGap, QueuePagerSize);
             return new Size(Math.Max(main.Width, StackWidth()), height);
         }
 
         return main;
     }
 
-    /// <summary>
-    /// 展开队列里还有没显示出来的条目 → 末尾要挂一个翻页按钮。
-    /// 条目来源含主岛之外的队列与临时消息首卡（见 <see cref="QueueSource"/>）。
-    /// </summary>
-    private bool QueuePagerVisible => QueueSource().Count > QueueVisibleCards;
+    /// <summary>是否启用整页翻页（默认 false = 单张轮换末尾翻页位）。</summary>
+    private bool FullPageQueue
+        => QueueLayoutPolicy.IsFullPageMode(_settings.Get(QueueLayoutPolicy.PageModeKey, QueueLayoutPolicy.PageModeSingle));
 
     /// <summary>
-    /// 展开队列要渲染的条目（从岛侧到远端）：前 <see cref="QueueVisibleCards"/> - 1 条固定，
-    /// 最后一条是翻页位 —— 队列表更长时，它在剩余活动里循环（见 <see cref="PageQueueTail"/>）。
+    /// 展开队列要渲染的条目（从岛侧到远端）：
+    /// 单张轮换模式下前 <c>visible - 1</c> 条固定、最后一条循环翻页；
+    /// 整页翻页模式下一屏 <c>visible</c> 条按页整体切换（末页不足整页时保持槽位数不变，避免按钮跳位与悬停脱落）。
     /// </summary>
-    private IReadOnlyList<(string Owner, IslandLiveContent Content)> QueueDisplayItems()
+    private IReadOnlyList<(string Owner, IslandLiveContent Content)> QueueDisplayItems(
+        IReadOnlyList<(string Owner, IslandLiveContent Content)> queue, int visible)
     {
-        var queue = QueueSource();
-        int q = queue.Count;
-        int shown = Math.Min(q, QueueVisibleCards);
-        var list = new List<(string, IslandLiveContent)>(shown);
-        for (int i = 0; i < shown - 1; i++) list.Add(queue[i]);
-        if (shown > 0) list.Add(queue[q > QueueVisibleCards ? ResolveTailIndex(queue) : shown - 1]);
+        var owners = queue.Select(item => item.Owner).ToArray();
+        var indices = QueueLayoutPolicy.SelectVisibleIndices(
+            owners, FullPageQueue, _tailOwner, _tailIndex, _pageIndex, visible);
+        var list = new List<(string, IslandLiveContent)>(indices.Length);
+        foreach (int index in indices) list.Add(queue[index]);
         return list;
-    }
-
-    /// <summary>
-    /// 翻页位下标：先按记住的主人（插件 id）在当前队列表里定位 —— 这样刷新或优先级调整换了顺序，
-    /// 翻页位也跟着那张卡走；定位不到（插件不在了、或被排进固定位）再退回上次的下标，
-    /// 并夹到合法范围（永不低于默认位，队列变短时退到最后一条）。
-    /// </summary>
-    private int ResolveTailIndex(IReadOnlyList<(string Owner, IslandLiveContent Content)> queue)
-    {
-        return QueueLayoutPolicy.ResolveTailIndex(queue.Select(item => item.Owner).ToArray(),
-            _tailOwner, _tailIndex, QueueVisibleCards);
     }
 
     /// <summary>展开态主岛尺寸：高度由活动自己决定，宽度统一到栈宽（与卡片边缘对齐）。</summary>
@@ -88,25 +77,50 @@ public sealed partial class IslandWindow
         return width;
     }
 
-    /// <summary>
-    /// 队列卡片统一高度：所有活动的最高声明高度，默认上限 240 DIP，并按目标屏剩余空间收紧。
-    /// 翻页仍使用同一个高度；超过槽位的内容在卡内滚动，不把整列撑出屏幕。
-    /// </summary>
-    private double QueueCardHeight()
+    private (double NaturalHeight, double AvailableHeight, bool FitContent, int HeightLimit) ReadQueueMetrics(
+        IReadOnlyList<(string Owner, IslandLiveContent Content)> queue)
     {
         double height = 0;
-        foreach (var (_, content) in QueueSource())
+        foreach (var (_, content) in queue)
         {
             height = Math.Max(height, content.ExpandedSize.Height);
         }
-        if (height <= 0) return IdleSize.Height;
         var work = WorkOf(ResolveDisplay());
         double offset = Math.Max(0, _settings.Get(_bottomAnchored ? BottomOffsetKey : TopOffsetKey, DefaultOffset));
         double available = (work.Bottom - work.Top) / Scale - 2 * Pad - offset;
-        return QueueLayoutPolicy.CardHeight(height, available, ExpandedMainSize().Height,
-            QueueSource().Count, QueueVisibleCards, QueueSpacing, QueueCardGap, QueuePagerSize,
-            _settings.Get("island.fitQueueContent", false),
-            _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit));
+        bool fitContent = _settings.Get(QueueLayoutPolicy.FitContentKey, false);
+        int heightLimit = _settings.Get(QueueLayoutPolicy.HeightLimitKey, QueueLayoutPolicy.DefaultHeightLimit);
+        return (height, available, fitContent, heightLimit);
+    }
+
+    /// <summary>
+    /// 当前锚定屏幕与高度策略下，展开队列一屏能完整展示的卡片上限（1..<see cref="QueueVisibleCards"/>）。
+    /// 在 2560×1600 200% 等高缩放屏幕上，若同时展示 3 张队列卡（同屏共 4 张）会把卡片压出内部滚动条，
+    /// 自动降为 2 张或 1 张以优先完整展示卡片内容。
+    /// </summary>
+    private int EffectiveQueueVisibleCards(IReadOnlyList<(string Owner, IslandLiveContent Content)>? source = null)
+    {
+        var queue = source ?? QueueSource();
+        var (natural, available, fit, limit) = ReadQueueMetrics(queue);
+        if (natural <= 0) return QueueVisibleCards;
+        return QueueLayoutPolicy.VisibleCards(natural, available, ExpandedMainSize().Height,
+            queue.Count, QueueVisibleCards, QueueSpacing, QueueCardGap, QueuePagerSize, fit, limit);
+    }
+
+    /// <summary>
+    /// 队列卡片统一高度：所有活动的最高声明高度，默认上限 240 DIP，并按目标屏剩余空间与自适应同屏张数计算。
+    /// 翻页仍使用同一个高度；仅当单张卡片本身仍超出剩余屏幕空间（或受手动高度上限约束）时才在卡内滚动。
+    /// </summary>
+    private double QueueCardHeight(IReadOnlyList<(string Owner, IslandLiveContent Content)>? source = null, int? visibleCards = null)
+    {
+        var queue = source ?? QueueSource();
+        var (natural, available, fit, limit) = ReadQueueMetrics(queue);
+        if (natural <= 0) return IdleSize.Height;
+        double mainHeight = ExpandedMainSize().Height;
+        int visible = visibleCards ?? QueueLayoutPolicy.VisibleCards(natural, available, mainHeight,
+            queue.Count, QueueVisibleCards, QueueSpacing, QueueCardGap, QueuePagerSize, fit, limit);
+        return QueueLayoutPolicy.CardHeight(natural, available, mainHeight,
+            queue.Count, visible, QueueSpacing, QueueCardGap, QueuePagerSize, fit, limit);
     }
 
     /// <summary>
@@ -163,20 +177,28 @@ public sealed partial class IslandWindow
         w = Math.Max(w, DropPanelSize.Width);
         h = Math.Max(h, DropPanelSize.Height);
 
-        // 数量圆点两侧都预留：靠右模式在主岛左侧显示，开关/拖放不触发扩容。
-        w += 2 * (ActivityCountSize + ActivityCountGap);
+        // 数量圆点与队列左侧指示器两侧都预留：靠右模式圆点在主岛左侧、常规模式指示器在队列左侧，开关/拖放不触发扩容。
+        double sideExtent = Math.Max(ActivityCountSize + ActivityCountGap, IndicatorHitWidth + IndicatorGap);
+        w += 2 * sideExtent;
         return new Size(w + Pad * 2, h + Pad * 2);
+    }
+
+    /// <summary>按当前内容集合与屏幕可用空间只增不减地更新预留画布逻辑尺寸；返回画布是否发生了扩容。</summary>
+    private bool GrowCanvasIfNeeded()
+    {
+        var need = ComputeCanvasFootprint();
+        double w = Math.Max(_canvas.Width, need.Width);
+        double h = Math.Max(_canvas.Height, need.Height);
+        if (_windowPhysW > 0 && w == _canvas.Width && h == _canvas.Height) return false;
+
+        _canvas = new Size(w, h);
+        return true;
     }
 
     /// <summary>预留画布：只在内容集合需要更大空间时扩容，永不缩小。常规路径为 no-op。</summary>
     private void EnsureCanvas()
     {
-        var need = ComputeCanvasFootprint();
-        double w = Math.Max(_canvas.Width, need.Width);
-        double h = Math.Max(_canvas.Height, need.Height);
-        if (_windowPhysW > 0 && w == _canvas.Width && h == _canvas.Height) return;
-
-        _canvas = new Size(w, h);
+        if (!GrowCanvasIfNeeded()) return;
         RefreshFreeBands();                     // 内容集合变了，顺便补一次任务栏空闲段（带节流）
         ApplyCanvasBounds();
     }
@@ -191,6 +213,7 @@ public sealed partial class IslandWindow
         }
 
         bool wantExpand = _hover || _touchExpand;
+        bool openingQueue = wantExpand && !_expanded;
         // 展开显示主卡、收起显示小岛常驻那张：此刻 _expanded 可能还是旧值，显式按意图挑。
         var live = wantExpand ? MainLive : CompactLive;
 
@@ -199,6 +222,7 @@ public sealed partial class IslandWindow
         {
             _expanded = false;
             _tempCard = null;
+            ResetExpandedQueueTransientState();
             TeardownQueue();
             SwapContent(_tempContent, animate: true);
             AnimateIslandSize(_tempSize, TemporaryMorphDuration, isTemporary: true);
@@ -211,6 +235,7 @@ public sealed partial class IslandWindow
             _expanded = false;
             // 没有活动内容了，常驻展开没有意义：留着它会让下一个注册的插件凭空自动展开
             ClearTouchExpand();
+            ResetExpandedQueueTransientState();
             TeardownQueue();
             SwapContent(_idleContent, animate: true);
             AnimateIslandSize(IdleSize, CollapseDuration);
@@ -242,6 +267,7 @@ public sealed partial class IslandWindow
             else SwapContent(live.MorphView.View, animate: true);
             if (wantExpand)
             {
+                if (openingQueue && ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
                 _expanded = true;
                 AnimateIslandSize(ExpandedMainSize(), ExpandDuration);
                 ApplyCornerRadius(live.ExpandedSize.Height, expanded: true);
@@ -251,6 +277,7 @@ public sealed partial class IslandWindow
             else
             {
                 _expanded = false;
+                ResetExpandedQueueTransientState();
                 TeardownQueue();
                 CompactOutgoingMain(live);
                 Size compact = CompactSizeOf(live);
@@ -263,6 +290,7 @@ public sealed partial class IslandWindow
         {
             if (wantExpand && live.ExpandedContent != null)
             {
+                if (openingQueue && ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
                 _expanded = true;
                 if (tempCard) SwapContentForTempCard(live.ExpandedContent);
                 else SwapContent(live.ExpandedContent, animate: true);
@@ -273,6 +301,7 @@ public sealed partial class IslandWindow
             else
             {
                 _expanded = false;
+                ResetExpandedQueueTransientState();
                 TeardownQueue();
                 CompactOutgoingMain(live);
                 SwapContent(live.CompactContent ?? _idleContent, animate: true);
@@ -311,17 +340,30 @@ public sealed partial class IslandWindow
         // 挂进卡片就是"元素已在另一个父级下"（COMException）。队列马上要接管它的归属，先释放。
         ClearLeaving();
 
-        var items = QueueDisplayItems();
-        if (items.Count == 0)
+        var queue = QueueSource();
+        int visible = EffectiveQueueVisibleCards(queue);
+        if (queue.Count == 0)
         {
+            RebuildQueueIndicator();
             QueuePanel.Visibility = Visibility.Collapsed;
             UpdateHitRegion(force: true);
             return;
         }
 
         double cardWidth = StackWidth();
-        double cardHeight = QueueCardHeight();
-        bool pager = QueuePagerVisible;
+        double cardHeight = QueueCardHeight(queue, visible);
+        bool pager = queue.Count > visible;
+
+        if (CurrentPageMode == QueuePageMode.Scroll)
+        {
+            BuildSmoothScrollQueue(queue, visible, cardWidth, cardHeight, pager);
+            QueuePanel.Visibility = Visibility.Visible;
+            RebuildQueueIndicator();
+            UpdateHitRegion(force: true);
+            return;
+        }
+
+        var items = QueueDisplayItems(queue, visible);
         int rows = items.Count + (pager ? 1 : 0);
 
         // 行定义按实际需要一次性给足（旧卡片已在 TeardownQueue 里清空）：
@@ -340,8 +382,7 @@ public sealed partial class IslandWindow
             // 自下而上（底部模式）/ 自上而下（顶部模式）填：最先入队的活动永远离岛体最近
             Grid.SetRow(surface.Border, _bottomAnchored ? rows - 1 - i : i);
             PlaceQueueCard(surface);
-            // 列表最后一张就是翻页位（队列表更长时它才会被按钮换掉）
-            if (i == items.Count - 1) _tailSurface = surface;
+            _activeSlotSurfaces.Add(surface);
         }
 
         if (pager)
@@ -353,6 +394,7 @@ public sealed partial class IslandWindow
         }
 
         QueuePanel.Visibility = Visibility.Visible;
+        RebuildQueueIndicator();
         UpdateHitRegion(force: true);
     }
 
@@ -419,121 +461,217 @@ public sealed partial class IslandWindow
             duration: TimeSpan.FromMilliseconds(1));
     }
 
-    /// <summary>建翻页按钮：箭头指向远端，也就是「下一张从哪边来」。</summary>
+    /// <summary>建翻页按钮：箭头指向远端，也就是「下一张/下一页从哪边来」。</summary>
     private QueuePager BuildQueuePager()
     {
+        string label = CurrentPageMode switch
+        {
+            QueuePageMode.Page => "下一页",
+            QueuePageMode.Scroll => "向下滚动",
+            _ => "下一个活动",
+        };
+        if (_bottomAnchored && CurrentPageMode == QueuePageMode.Scroll) label = "向上滚动";
         var pager = new QueuePager(
             QueuePagerSize,
             _bottomAnchored ? QueuePagerGlyphUp : QueuePagerGlyphDown,
-            (_, _) => PageQueueTail());
+            label,
+            (_, _) =>
+            {
+                if (CurrentPageMode == QueuePageMode.Scroll) StepSmoothScrollPager();
+                else PageQueue();
+            });
         pager.ApplyStyle(_style, _materialApplied, _light);
         return pager;
     }
 
+    private static UIElement? PeekQueueCardView(IslandLiveContent content)
+        => content.MorphView?.View ?? content.ExpandedContent ?? content.CompactContent;
+
     /// <summary>
-    /// 翻页：只把最后一张卡（翻页位）换成队列里的下一条隐藏活动，到末尾回卷到默认位 ——
-    /// 主岛与前面几张固定不动。全程只动 Opacity 与内容层的缩放（组合级，且恒不越出卡片矩形），
-    /// 所以窗口几何、点击形状都不用跟着走，也不会出现被裁掉的一条或白边。
+    /// 队列翻页：
+    /// · 单张轮换（默认）：只把最后一张卡（翻页位）换成下一条隐藏活动，主岛与前面几张固定不动；
+    /// · 整页翻页：把当前一屏 <c>visible</c> 张队列卡片整体切到下一页（末页不足整页时保持同屏槽位数不变）。
+    /// 全程只动 Opacity 与内容层的缩放（组合级，且恒不越出卡片矩形），旧卡底板留在下层直到交接完成，
+    /// 窗口几何与点击形状全程不变，不会出现裁切、按钮跳位或白边。
     /// </summary>
-    private void PageQueueTail(int direction = 1)
+    private void PageQueue(int direction = 1)
     {
         if (_dropping || !_expanded) return;
 
         var queue = QueueSource();
         int q = queue.Count;
-        if (q <= QueueVisibleCards) return;               // 没有隐藏项（按钮本不该在）
+        int visible = EffectiveQueueVisibleCards(queue);
+        if (q <= visible || _activeSlotSurfaces.Count == 0) return;
 
-        double outgoingOpacity = _tailSurface?.Content.Opacity ?? 1;
-        double outgoingScale = _tailSurface?.ContentScale.ScaleX ?? 1;
-        FinishQueuePage();                                 // 收尾时保留当前内容的渲染姿态
-
-        int hidden = q - (QueueVisibleCards - 1);
-        int tail = (QueueVisibleCards - 1) + ((ResolveTailIndex(queue) - (QueueVisibleCards - 1) + direction + hidden) % hidden);
-        var item = queue[tail];
-
-        var outgoing = _tailSurface;
-        int tailRow = outgoing != null
-            ? Grid.GetRow(outgoing.Border)
-            : (_bottomAnchored ? 1 : Math.Max(0, QueuePanel.RowDefinitions.Count - 2));
-
-        var incoming = CreateQueueCard(item.Owner, item.Content, StackWidth(), QueueCardHeight());
-        // Keep the old painted body underneath both content layers until the handoff finishes.
-        // An opaque incoming body would hide the outgoing content before its fade could be seen.
-        incoming.IsPageOverlay = outgoing != null;
-        incoming.ApplyStyle(_style, _materialApplied, _light);
-        incoming.Border.Opacity = 1;
-        incoming.Content.Opacity = 0;
-        incoming.ContentScale.ScaleX = incoming.ContentScale.ScaleY = PageEnterScale;
-        Grid.SetRow(incoming.Border, tailRow);
-        PlaceQueueCard(incoming);
-
-        _pageOutgoing = outgoing;
-        _tailSurface = incoming;
-        // 记住这张卡：收起/刷新/重启之后翻页位都回到它（见 ResolveTailIndex、QueueTailKey）
-        _tailIndex = tail;
-        _tailOwner = item.Owner;
-        _settings.Set(QueueTailKey, item.Owner);
-
-        var sb = new Storyboard();
-        if (outgoing != null)
+        var slotOpacity = new double[_activeSlotSurfaces.Count];
+        var slotScale = new double[_activeSlotSurfaces.Count];
+        for (int i = 0; i < _activeSlotSurfaces.Count; i++)
         {
-            AddFadeAnim(sb, outgoing.Content, outgoingOpacity, 0, PageOutDuration, TimeSpan.Zero);
-            AddScaleAnims(sb, outgoing.ContentScale, outgoingScale, PageEnterScale, PageOutDuration, TimeSpan.Zero);
+            slotOpacity[i] = _activeSlotSurfaces[i].Content.Opacity;
+            slotScale[i] = _activeSlotSurfaces[i].ContentScale.ScaleX;
         }
-        AddFadeAnim(sb, incoming.Content, 0, 1, PageInDuration, PageInDelay);
-        AddScaleAnims(sb, incoming.ContentScale, PageEnterScale, 1, PageInDuration, PageInDelay);
+        FinishQueuePage();                                 // 收尾时保留当前各槽内容的渲染姿态
+
+        if (_activeSlotSurfaces.Count != visible)
+        {
+            BuildQueue();
+            return;
+        }
+
+        var owners = queue.Select(item => item.Owner).ToArray();
+        var changes = new List<(int Slot, (string Owner, IslandLiveContent Content) Item)>(visible);
+
+        if (FullPageQueue)
+        {
+            int pages = QueueLayoutPolicy.PageCount(q, visible);
+            if (pages <= 1) return;
+            int currentPage = QueueLayoutPolicy.ResolvePageIndex(owners, _tailOwner, _pageIndex, visible);
+            int nextPage = ((currentPage + direction) % pages + pages) % pages;
+            int nextStart = QueueLayoutPolicy.PageStart(q, visible, nextPage);
+
+            _pageIndex = nextPage;
+            int anchorIndex = nextStart + visible - 1;
+            _tailIndex = anchorIndex;
+            _tailOwner = nextPage == 0 ? null : queue[anchorIndex].Owner;
+            if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, _tailOwner ?? "");
+
+            for (int s = 0; s < visible; s++)
+            {
+                changes.Add((s, queue[nextStart + s]));
+            }
+        }
+        else
+        {
+            int hidden = q - (visible - 1);
+            int currentTail = QueueLayoutPolicy.ResolveTailIndex(owners, _tailOwner, _tailIndex, visible);
+            int nextTail = (visible - 1) + (((currentTail - (visible - 1) + direction) % hidden + hidden) % hidden);
+
+            _tailIndex = nextTail;
+            _pageIndex = nextTail / visible;
+            _tailOwner = queue[nextTail].Owner;
+            if (!ResetQueueOnOpen) _settings.Set(QueueTailKey, _tailOwner);
+
+            changes.Add((visible - 1, queue[nextTail]));
+        }
+
+        // 整页切换（例如 [A, B, C] -> [C, D, E]）时，部分活动视图可能从旧槽位搬到新槽位：
+        // 同一个 UIElement 不能同时挂在两个父级下，且仍在屏上的 MorphView 收尾时不能被误收回紧凑态。
+        foreach (var (slot, _) in changes)
+        {
+            var outgoing = _activeSlotSurfaces[slot];
+            bool reused = false;
+            foreach (var (_, incomingItem) in changes)
+            {
+                if (outgoing.Owner == incomingItem.Owner)
+                {
+                    reused = true;
+                    break;
+                }
+                var nextView = PeekQueueCardView(incomingItem.Content);
+                if (nextView != null && ReferenceEquals(outgoing.Content.Content, nextView))
+                {
+                    reused = true;
+                    break;
+                }
+            }
+
+            if (reused)
+            {
+                outgoing.SetContent(null);
+                outgoing.MorphView = null;
+            }
+        }
+
+        double cardWidth = StackWidth();
+        double cardHeight = QueueCardHeight(queue, visible);
+        var sb = new Storyboard();
+
+        foreach (var (slot, item) in changes)
+        {
+            var outgoing = _activeSlotSurfaces[slot];
+            int row = Grid.GetRow(outgoing.Border);
+
+            var incoming = CreateQueueCard(item.Owner, item.Content, cardWidth, cardHeight);
+            // Keep the old painted body underneath both content layers until the handoff finishes.
+            // An opaque incoming body would hide the outgoing content before its fade could be seen.
+            incoming.IsPageOverlay = true;
+            incoming.ApplyStyle(_style, _materialApplied, _light);
+            incoming.Border.Opacity = 1;
+            incoming.Content.Opacity = 0;
+            incoming.ContentScale.ScaleX = incoming.ContentScale.ScaleY = PageEnterScale;
+            Grid.SetRow(incoming.Border, row);
+            PlaceQueueCard(incoming);
+
+            _activeSlotSurfaces[slot] = incoming;
+            _pageOutgoings.Add(outgoing);
+            _pageIncomings.Add(incoming);
+
+            if (outgoing.Content.Content != null)
+            {
+                AddFadeAnim(sb, outgoing.Content, slotOpacity[slot], 0, PageOutDuration, TimeSpan.Zero);
+                AddScaleAnims(sb, outgoing.ContentScale, slotScale[slot], PageEnterScale, PageOutDuration, TimeSpan.Zero);
+            }
+            AddFadeAnim(sb, incoming.Content, 0, 1, PageInDuration, PageInDelay);
+            AddScaleAnims(sb, incoming.ContentScale, PageEnterScale, 1, PageInDuration, PageInDelay);
+        }
+
+        _scrollSavedLogicalOffset = -1;
+        MarkIndicatorRevealed();
+        RebuildQueueIndicator();
+        PulseQueueIndicator();
 
         var version = ++_pageAnimVersion;
         sb.Completed += (_, _) =>
         {
             if (version != _pageAnimVersion) return;
             _pageAnim = null;
-            incoming.IsPageOverlay = false;
-            incoming.ApplyStyle(_style, _materialApplied, _light);
-            DropPagedOutCard();
-            incoming.Border.Opacity = 1;
-            incoming.Content.Opacity = 1;
-            incoming.ContentScale.ScaleX = incoming.ContentScale.ScaleY = 1;
+            SettleIncomingPageCards();
+            DropPagedOutCards();
             UpdateHitRegion();
         };
         _pageAnim = sb;
         sb.Begin();
     }
 
+    private void SettleIncomingPageCards()
+    {
+        foreach (var incoming in _pageIncomings)
+        {
+            incoming.IsPageOverlay = false;
+            incoming.ApplyStyle(_style, _materialApplied, _light);
+            incoming.Border.Opacity = 1;
+            incoming.Content.Opacity = 1;
+            incoming.ContentScale.ScaleX = incoming.ContentScale.ScaleY = 1;
+        }
+        _pageIncomings.Clear();
+    }
+
     /// <summary>
     /// 翻页动画收尾（连点或拆卸时调用）：停动画、该退场的旧卡立刻拿掉、
-    /// 翻页位落回静止状态（动画是 HoldEnd 的，停掉之后必须把静止值写回去）。
+    /// 各翻页槽位落回静止状态（动画是 HoldEnd 的，停掉之后必须把静止值写回去）。
     /// </summary>
     private void FinishQueuePage()
     {
-        if (_pageAnim == null && _pageOutgoing == null) return;
+        if (_pageAnim == null && _pageOutgoings.Count == 0 && _pageIncomings.Count == 0) return;
         _pageAnimVersion++;                    // 先作废在跑的动画，再停它
         _pageAnim?.Stop();
         _pageAnim = null;
-        if (_tailSurface != null)
-        {
-            _tailSurface.IsPageOverlay = false;
-            _tailSurface.ApplyStyle(_style, _materialApplied, _light);
-        }
-        DropPagedOutCard();
-        if (_tailSurface != null)
-        {
-            _tailSurface.Border.Opacity = 1;
-            _tailSurface.Content.Opacity = 1;
-            _tailSurface.ContentScale.ScaleX = _tailSurface.ContentScale.ScaleY = 1;
-        }
+        SettleIncomingPageCards();
+        DropPagedOutCards();
     }
 
     /// <summary>把正在退场的旧卡从面板与账本里清掉（断开与插件视图的引用）。</summary>
-    private void DropPagedOutCard()
+    private void DropPagedOutCards()
     {
-        var outgoing = _pageOutgoing;
-        if (outgoing == null) return;
-        AnimateMorphView(outgoing.Owner ?? "(未知)", outgoing.MorphView, expand: false);
-        _pageOutgoing = null;
-        outgoing.SetContent(null);
-        QueuePanel.Children.Remove(outgoing.Border);
-        _queueSurfaces.Remove(outgoing);
+        if (_pageOutgoings.Count == 0) return;
+        foreach (var outgoing in _pageOutgoings)
+        {
+            AnimateMorphView(outgoing.Owner ?? "(未知)", outgoing.MorphView, expand: false);
+            outgoing.SetContent(null);
+            QueuePanel.Children.Remove(outgoing.Border);
+            _queueSurfaces.Remove(outgoing);
+        }
+        _pageOutgoings.Clear();
     }
 
     private void AddFadeAnim(Storyboard sb, DependencyObject target, double from, double to, TimeSpan duration, TimeSpan begin)
@@ -575,8 +713,10 @@ public sealed partial class IslandWindow
     private void TeardownQueue()
     {
         FinishQueuePage();
+        TeardownSmoothScrollViewport();
         _pager = null;
-        _tailSurface = null;
+        _activeSlotSurfaces.Clear();
+        if (!_expanded) ResetExpandedQueueTransientState();
 
         if (_queueSurfaces.Count == 0)
         {
@@ -718,6 +858,7 @@ public sealed partial class IslandWindow
         // 脱离保持屏幕位置不变，展开动画从原处继续；收起后由看门狗重新嵌入。
         if (_embedded) DetachFromTaskbar("expanded");
 
+        if (ResetQueueOnOpen) ResetQueuePagingState(clearPersisted: true);
         _expanded = true;
         // 临时消息显示期间也允许展开：消息改挂队列首卡，主岛让给活动内容（收起后消息回主岛）
         bool tempCard = _tempContent != null;
@@ -756,6 +897,7 @@ public sealed partial class IslandWindow
         // 先摘掉展开态：TeardownQueue 与下面的内容选择据此取到「小岛常驻」那一张
         // （不是展开主卡），否则收起后会停在主卡的视图上。
         _expanded = false;
+        ResetExpandedQueueTransientState();
 
         // 安全拆卸队列（停止动画 + 断开 Border.Child + 把常驻 View 放回 ContentHost）。
         // 翻页位不动：下次展开还是用户翻到的那张卡

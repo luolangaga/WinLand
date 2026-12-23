@@ -186,6 +186,119 @@ try
         Require(QueueLayoutPolicy.CardHeight(140, 760, 104, 8, 3, 8, 6, 28) == 140, "Normal plugin grew");
         return Task.CompletedTask;
     });
+    await Check("High-DPI display adaptively lowers visible queue cards so cards stay unclipped", () => {
+        // 2560x1600 @ 200% DPI: work area ~752 DIP, minus 2*Pad(48) and offset(6) => 698 DIP available.
+        // Main island 150 DIP + 3 queue cards of 208 DIP (e.g. MediaDeck) cannot fit 3 cards at full height,
+        // so adaptive policy drops visible queue cards from 3 to 2 (3 total on screen) and renders full 208 DIP.
+        int visible200 = QueueLayoutPolicy.VisibleCards(208, 698, 150, 4, 3, 8, 6, 32);
+        Require(visible200 == 2, $"Expected 2 visible queue cards on 2560x1600@200%, got {visible200}");
+        double card200 = QueueLayoutPolicy.CardHeight(208, 698, 150, 4, visible200, 8, 6, 32);
+        Require(card200 == 208, $"Expected full 208 DIP card height, got {card200}");
+        Require(QueueLayoutPolicy.TotalHeight(150, 4, visible200, card200, 8, 6, 32) <= 698, "Adaptive 2-card stack overflowed");
+
+        // When count == 3 and 3 cards don't fit at 208 DIP, dropping to visible == 2 must account for the pager button appearing.
+        int visible3Items = QueueLayoutPolicy.VisibleCards(208, 698, 150, 3, 3, 8, 6, 32);
+        Require(visible3Items == 2, $"Expected 3 queue items to adapt to 2 visible + pager, got {visible3Items}");
+        Require(QueueLayoutPolicy.CardHeight(208, 698, 150, 3, visible3Items, 8, 6, 32) == 208, "Pager overhead clipped 2-card fallback");
+
+        // Standard 148-150 DIP plugins still fit all 3 queue cards (4 total) on 2560x1600@200%.
+        Require(QueueLayoutPolicy.VisibleCards(150, 698, 150, 5, 3, 8, 6, 32) == 3, "150 DIP cards should still fit 3 queue slots");
+
+        // On larger desktop viewport (e.g. 1440p@125% => ~1050 DIP available), 208 DIP cards keep all 3 queue slots.
+        Require(QueueLayoutPolicy.VisibleCards(208, 1050, 150, 5, 3, 8, 6, 32) == 3, "Large display should keep 3 visible queue cards");
+
+        // Very tall unclipped card (355 DIP, fitContent: true) on 698 DIP viewport adapts down to 1 queue card at full 355 DIP.
+        int visibleTall = QueueLayoutPolicy.VisibleCards(355, 698, 150, 4, 3, 8, 6, 32, fitContent: true);
+        Require(visibleTall == 1, $"Expected 1 visible queue card for 355 DIP fitContent, got {visibleTall}");
+        Require(QueueLayoutPolicy.CardHeight(355, 698, 150, 4, visibleTall, 8, 6, 32, fitContent: true) == 355, "355 DIP card was still clipped");
+
+        // Fresh startup (_tailIndex = -1) with adaptive visible == 2 in single-card mode must show [0, 1], not skip index 1.
+        var singleAdaptive = QueueLayoutPolicy.SelectVisibleIndices(new[] { "a", "b", "c", "d" },
+            fullPage: false, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 2);
+        Require(singleAdaptive.SequenceEqual(new[] { 0, 1 }), "Adaptive single-card mode skipped second card");
+        return Task.CompletedTask;
+    });
+    await Check("Full-page queue paging turns entire visible slices, keeps slot geometry stable, and remembers owner", () => {
+        var six = new[] { "a", "b", "c", "d", "e", "f" };
+        Require(QueueLayoutPolicy.PageCount(6, 3) == 2, "Wrong page count for 6/3");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(six, true, null, -1, 0, 3).SequenceEqual(new[] { 0, 1, 2 }),
+            "Page 0 slice wrong");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(six, true, "f", -1, 1, 3).SequenceEqual(new[] { 3, 4, 5 }),
+            "Page 1 slice wrong");
+
+        // Partial last page (5 items, 3 visible) keeps 3 slots filled ([2, 3, 4]) so pager button & hit shape never jump.
+        var five = new[] { "a", "b", "c", "d", "e" };
+        Require(QueueLayoutPolicy.PageCount(5, 3) == 2, "Wrong page count for 5/3");
+        Require(QueueLayoutPolicy.PageStart(5, 3, 1) == 2, "Partial last page should clamp start to count - visible");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(five, true, "e", -1, 1, 3).SequenceEqual(new[] { 2, 3, 4 }),
+            "Clamped last page slice wrong");
+
+        // Owner tracking across reorder/removal and adaptive visible == 2:
+        var four = new[] { "a", "b", "c", "d" };
+        Require(QueueLayoutPolicy.SelectVisibleIndices(four, true, "d", -1, 1, 2).SequenceEqual(new[] { 2, 3 }),
+            "2-card full page did not follow owner");
+        var withTempMsg = new[] { "(message)", "a", "b", "c", "d" };
+        Require(QueueLayoutPolicy.SelectVisibleIndices(withTempMsg, true, null, -1, 0, 2).SequenceEqual(new[] { 0, 1 }),
+            "Default page 0 must keep prepended temp message visible at slot 0");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(withTempMsg, true, "d", -1, 1, 2).SequenceEqual(new[] { 3, 4 }),
+            "Paged owner was lost when temp message prepended");
+        return Task.CompletedTask;
+    });
+    await Check("Queue indicator modes, dot steps, and smooth-scroll scrollbar metrics stay accurate", () => {
+        // Default indicator mode must be None ("无"); page modes parse single / page / scroll cleanly.
+        Require(QueueLayoutPolicy.ParseIndicatorMode(null) == QueueIndicatorMode.None, "Default indicator mode must be None");
+        Require(QueueLayoutPolicy.ParseIndicatorMode("always") == QueueIndicatorMode.Always, "Always indicator mode not parsed");
+        Require(QueueLayoutPolicy.ParseIndicatorMode("auto") == QueueIndicatorMode.Auto, "Auto indicator mode not parsed");
+        Require(QueueLayoutPolicy.ParsePageMode(null) == QueuePageMode.Single, "Default page mode must be Single");
+        Require(QueueLayoutPolicy.ParsePageMode("page") == QueuePageMode.Page, "Page mode not parsed");
+        Require(QueueLayoutPolicy.ParsePageMode("scroll") == QueuePageMode.Scroll, "Scroll mode not parsed");
+
+        var items = new[] { "a", "b", "c", "d", "e" };
+        // Single-card rotation with 5 items & 3 visible has 3 tail states (indices 2, 3, 4).
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Single, null, -1, 0, 3) == (3, 0),
+            "Single-card default dot state wrong");
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Single, "d", -1, 0, 3) == (3, 1),
+            "Single-card active dot did not track owner");
+        // Full-page mode with 5 items & 3 visible has 2 pages.
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Page, null, -1, 0, 3) == (2, 0),
+            "Full-page default dot state wrong");
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(items, QueuePageMode.Page, "e", -1, 1, 3) == (2, 1),
+            "Full-page active dot did not track second page");
+        // No overflow => 0 dots.
+        Require(QueueLayoutPolicy.ResolveIndicatorDots(new[] { "a", "b" }, QueuePageMode.Single, null, -1, 0, 3) == (0, 0),
+            "Non-overflow queue should report 0 indicator dots");
+
+        // Smooth-scroll viewport, max offset, owner restoration, and scrollbar thumb proportion:
+        double vp = QueueLayoutPolicy.ViewportHeight(5, 3, 150, 6);
+        double total = QueueLayoutPolicy.ScrollContentHeight(5, 150, 6);
+        double max = QueueLayoutPolicy.MaxScrollOffset(5, 3, 150, 6);
+        Require(vp == 462 && total == 774 && max == 312, $"Unexpected scroll heights: vp={vp}, total={total}, max={max}");
+        Require(QueueLayoutPolicy.ResolveLogicalScrollOffset(items, "d", -1, 3, 150, 6) == 156,
+            "Remembered owner did not map to expected scroll offset");
+        var (top0, h0) = QueueLayoutPolicy.ScrollbarThumb(vp, vp, total, 0, max);
+        var (topEnd, hEnd) = QueueLayoutPolicy.ScrollbarThumb(vp, vp, total, max, max);
+        Require(top0 == 0 && h0 > 200 && h0 < vp, "Scrollbar thumb size/start wrong");
+        Require(Math.Abs(topEnd + hEnd - vp) < 1e-6, "Scrollbar thumb did not reach end of track");
+
+        // Indicator placement prefers right side by default and falls back to left when right window or screen space is tight:
+        Require(QueueLayoutPolicy.PlaceIndicatorRight(108, 948, 1056, 800, 1640, 0, 2560, 48),
+            "Centered queue with sufficient right space must place indicator on right");
+        Require(QueueLayoutPolicy.PlaceIndicatorRight(0, 840, 1056, 24, 864, 0, 2560, 48),
+            "Left-aligned queue must place indicator on right");
+        Require(!QueueLayoutPolicy.PlaceIndicatorRight(216, 1056, 1056, 1700, 2540, 0, 2560, 48),
+            "Right-aligned queue lacking right canvas space must fall back to left");
+        Require(!QueueLayoutPolicy.PlaceIndicatorRight(108, 948, 1056, 1700, 2540, 0, 2560, 48),
+            "Queue dragged near right display edge must fall back to left despite window padding");
+
+        // Reset-on-open home state across all 3 paging modes places highest-priority items (indices 0..visible-1) nearest the capsule:
+        Require(QueueLayoutPolicy.SelectVisibleIndices(items, fullPage: false, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 3)
+            .SequenceEqual(new[] { 0, 1, 2 }), "Single-card reset did not start from highest-priority slice");
+        Require(QueueLayoutPolicy.SelectVisibleIndices(items, fullPage: true, owner: null, fallbackTail: -1, fallbackPage: 0, visible: 3)
+            .SequenceEqual(new[] { 0, 1, 2 }), "Full-page reset did not start from highest-priority page");
+        Require(QueueLayoutPolicy.ResolveLogicalScrollOffset(items, anchorOwner: null, fallbackLogicalOffset: -1, visible: 3, cardHeight: 150, gap: 6) == 0,
+            "Smooth-scroll reset did not return logical offset 0 (nearest capsule)");
+        return Task.CompletedTask;
+    });
 
     // ---- 2.6 增量能力的兼容性 ----
 
